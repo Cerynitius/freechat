@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Paperclip, PaperPlaneRight, PencilSimple, Stop, Wrench, X } from '@phosphor-icons/react'
+import { Image as ImageIcon, Paperclip, PaperPlaneRight, PencilSimple, Stop, Wrench, X } from '@phosphor-icons/react'
 import { useApp } from '@/state/store'
 import { EffortPicker } from './EffortPicker'
 import { formatSize, type Attachment } from '@/lib/attachments'
@@ -19,7 +19,7 @@ interface Props {
   onCancelEdit: () => void
   /** 挂着的附件 */
   attachments: Attachment[]
-  onFiles: (files: FileList | null) => void
+  onFiles: (files: FileList | File[] | null) => void
   onRemoveAttachment: (id: string) => void
   /** 工具开不开 */
   toolsEnabled: boolean
@@ -47,6 +47,8 @@ export function Composer({
 }: Props): React.ReactElement {
   const ref = useRef<HTMLTextAreaElement | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
+  /** 只选图片的入口：手机上 accept=image/* 才会弹出相册/拍照，而不是「文件」 */
+  const imageRef = useRef<HTMLInputElement | null>(null)
   const [focused, setFocused] = useState(false)
   const terminal = useApp((s) => s.settings.uiStyle) === 'terminal'
 
@@ -118,6 +120,14 @@ export function Composer({
             value={value}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={onKeyDown}
+            onPaste={(e) => {
+              // 粘贴截图/图片：剪贴板里有文件就当附件加上（纯文字照常粘贴）
+              const files = Array.from(e.clipboardData?.files ?? [])
+              if (files.length) {
+                e.preventDefault()
+                onFiles(files)
+              }
+            }}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
             rows={1}
@@ -181,9 +191,29 @@ export function Composer({
                 className="btn btn-ghost btn-icon"
                 onClick={() => fileRef.current?.click()}
                 aria-label="添加附件"
-                title="添加附件（文本、PDF、Word、Excel、图片）"
+                title="添加附件（文本、PDF、Word、Excel、图片；也可以拖进来或粘贴）"
               >
                 <Paperclip size={15} weight="bold" />
+              </button>
+              <input
+                ref={imageRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  onFiles(e.target.files)
+                  e.target.value = ''
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                onClick={() => imageRef.current?.click()}
+                aria-label="添加图片"
+                title="添加图片（相册或拍照；模型能直接看图）"
+              >
+                <ImageIcon size={15} weight="bold" />
               </button>
 
               <EffortPicker value={effort} onChange={onEffortChange} />

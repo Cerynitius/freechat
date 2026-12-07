@@ -151,7 +151,7 @@ export function App(): React.ReactElement {
    * 文本类当场读出内容（不离开本机），二进制类只把字节留在手上 ——
    * 等工具真的要用的时候才发给文档服务。
    */
-  const onFiles = async (files: FileList | null): Promise<void> => {
+  const onFiles = async (files: FileList | File[] | null): Promise<void> => {
     if (!files || files.length === 0) return
     const added: Attachment[] = []
     for (const file of Array.from(files)) {
@@ -166,6 +166,51 @@ export function App(): React.ReactElement {
     }
     if (added.length) setAttachments((prev) => [...prev, ...added])
   }
+
+  /**
+   * 拖文件进来：整个窗口都能放。没有这层，浏览器会把拖进来的图片直接打开、把页面换掉。
+   * dragenter/dragleave 在子元素之间来回触发，用计数判断是不是真的拖出了窗口。
+   */
+  const [dragging, setDragging] = useState(false)
+  const onFilesRef = useRef(onFiles)
+  onFilesRef.current = onFiles
+  useEffect(() => {
+    let depth = 0
+    const hasFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes('Files')
+    const enter = (e: DragEvent): void => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth++
+      setDragging(true)
+    }
+    const over = (e: DragEvent): void => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+    }
+    const leave = (e: DragEvent): void => {
+      if (!hasFiles(e)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDragging(false)
+    }
+    const drop = (e: DragEvent): void => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth = 0
+      setDragging(false)
+      void onFilesRef.current(e.dataTransfer?.files ?? null)
+    }
+    window.addEventListener('dragenter', enter)
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragenter', enter)
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', drop)
+    }
+  }, [])
 
   const onRemoveAttachment = (id: string): void => {
     removeAttachment(id)
@@ -249,6 +294,11 @@ export function App(): React.ReactElement {
 
       <SettingsDialog />
       <Toast />
+      {dragging && (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-overlay__card">松手添加附件（图片会直接给模型看）</div>
+        </div>
+      )}
     </div>
   )
 }

@@ -1826,3 +1826,24 @@ html[data-ui='terminal'] .composer__send {
     animation: none;
   }
 }
+
+/* 拖文件进窗口时的提示层：不接收指针事件，拖放照样落到 window 上 */
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--color-canvas, #fff) 70%, transparent);
+  backdrop-filter: blur(2px);
+}
+.drop-overlay__card {
+  border: 1.5px dashed currentColor;
+  border-radius: 12px;
+  padding: 28px 40px;
+  font-size: 15px;
+  background: var(--color-surface, #fff);
+  color: var(--color-ink, #111);
+}
