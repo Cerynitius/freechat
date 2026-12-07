@@ -21,6 +21,8 @@ export interface ChatChunk {
       role?: string
       content?: string
       reasoning_content?: string
+      /** vLLM（qwen4-35b）把思考放在 reasoning；DeepSeek 风格的后端用 reasoning_content */
+      reasoning?: string
       tool_calls?: {
         index?: number
         id?: string
@@ -62,7 +64,7 @@ export interface ChatOutcome {
 /**
  * 跑完一次对话，把分片喂给回调。
  *
- * ★ 思考内容（reasoning_content）与正文（content）是**两个独立字段**，
+ * ★ 思考内容（reasoning / reasoning_content）与正文（content）是**两个独立字段**，
  *   分片式到达 —— 必须分别累积、分别渲染。
  */
 export async function runChat(p: ChatParams): Promise<ChatOutcome> {
@@ -138,7 +140,8 @@ export async function runChat(p: ChatParams): Promise<ChatOutcome> {
     if (choice.finish_reason) finishReason = choice.finish_reason
     const delta = choice.delta
     if (!delta) continue
-    if (delta.reasoning_content) p.onReasoning(delta.reasoning_content)
+    const thought = delta.reasoning_content || delta.reasoning
+    if (thought) p.onReasoning(thought)
     if (delta.content) p.onContent(delta.content)
     // 工具调用：名字和参数是分开来的，参数还是分片的
     for (const call of delta.tool_calls ?? []) {

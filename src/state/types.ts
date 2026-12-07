@@ -27,7 +27,7 @@ export interface Truncation {
   finishReason?: string | null
 }
 
-/** 服务端接受的思考档位。/v1/models 只声明了 max/high/low，但 off 与 none 实测也被接受。 */
+/** 思考档位。网关把 off/none 换成关闭思考、max 换成 xhigh（Qwen4 模板只认 xhigh/high/low/off）。 */
 export type ReasoningEffort = 'off' | 'none' | 'low' | 'high' | 'max'
 
 export type ThemeMode = 'light' | 'dark' | 'system'

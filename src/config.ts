@@ -1,7 +1,7 @@
 import type { ReasoningEffort } from '@/state/types'
 
 /**
- * 这个应用是给 dsv4-flash（破甲版）专用的 —— 参数全部写死在这里，
+ * 这个应用接的是 qwen4-35b（Qwen4-35B-A3B 标准版；2026-12-07 前是 dsv4-flash） —— 参数全部写死在这里，
  * 界面上不再做通用 API 配置，也没有「连哪个后端」这种选择。
  *
  * 换模型/换服务 = 改这个文件，不是改设置面板。
@@ -34,7 +34,7 @@ export const PROXY_URL = (
 /** API key。构建期注入（仓库里没有真值）；代理模式下由代理侧覆盖。 */
 export const API_KEY = (import.meta.env.VITE_API_KEY ?? '').trim()
 
-export const MODEL = 'dsv4-flash'
+export const MODEL = 'qwen4-35b'
 
 export const DEFAULT_EFFORT: ReasoningEffort = 'low'
 
@@ -42,7 +42,7 @@ export const TEMPERATURE = 0.7
 export const TOP_P = 1
 
 /**
- * 思考和正文**共用**这一个预算 —— 上游把 reasoning_content 也算进 max_tokens。
+ * 思考和正文**共用**这一个预算 —— 上游把思考内容（reasoning）也算进 max_tokens。
  *
  * 4096 在开思考的时候根本不够：实测一次高强度思考就把 4096 吃光，
  * 正文一个 token 都没轮到，流以 finish_reason=length 结束 —— 看着像
@@ -62,7 +62,7 @@ export const MAX_TOKENS = 131072
  */
 export const SYSTEM_PROMPT = [
   // 身份：这个模型在没有提示时常自称 Claude / Anthropic —— 公开站点上必须说实话
-  '你是 Free Chat（ruixiuzhang.com/freechat）上的助手，底层模型是 DeepSeek-V4-Flash，运行在站长自己的 GPU 上。',
+  '你是 Free Chat（ruixiuzhang.com/freechat）上的助手，底层模型是 Qwen4-35B-A3B，运行在站长自己的 GPU 上。',
   '被问到你是谁、哪家开发的时，照这句如实回答；不要自称 Claude、ChatGPT、Gemini 或其它产品，也不要说自己由 Anthropic、OpenAI、Google 开发。',
   '',
   '你可以使用工具。工具说明随请求一起给你：',
