@@ -1,9 +1,8 @@
 import type { OutgoingMessage, ReasoningEffort, Truncation, WireToolCall } from '@/state/types'
-import { MAX_TOKENS, MODEL, SYSTEM_PROMPT, TEMPERATURE, TOP_P } from '@/config'
+import { CUSTOM_HEADER, MAX_TOKENS, MODEL, SYSTEM_PROMPT, TEMPERATURE, TOP_P } from '@/config'
 import {
   ApiError,
-  buildHeaders,
-  chatEndpoint,
+  postChat,
   describeConnectionError,
   describeHttpError,
   extractCode,
@@ -70,7 +69,7 @@ export interface ChatOutcome {
 export async function runChat(p: ChatParams): Promise<ChatOutcome> {
   const system = [
     SYSTEM_PROMPT.trim(),
-    p.instructions?.trim() ? `用户的自定义指令（每一轮都要遵守）：\n${p.instructions.trim()}` : '',
+    p.instructions?.trim() ? `${CUSTOM_HEADER}${p.instructions.trim()}` : '',
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -91,12 +90,7 @@ export async function runChat(p: ChatParams): Promise<ChatOutcome> {
 
   let res: Response
   try {
-    res = await fetch(chatEndpoint(), {
-      method: 'POST',
-      headers: buildHeaders(),
-      body: JSON.stringify(body),
-      signal: p.signal,
-    })
+    res = await postChat(body, p.signal)
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') throw new ApiError('已停止', 'abort')
     throw new ApiError(describeConnectionError(err), 'network')
@@ -227,12 +221,7 @@ export async function fetchTitle(source: string, signal?: AbortSignal): Promise<
       max_tokens: 64,
     }
 
-    const res = await fetch(chatEndpoint(), {
-      method: 'POST',
-      headers: buildHeaders(),
-      body: JSON.stringify(body),
-      signal: ctrl.signal,
-    })
+    const res = await postChat(body, ctrl.signal)
     if (!res.ok) return null
 
     let out = ''

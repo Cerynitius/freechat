@@ -137,6 +137,12 @@ All platforms inject the same variables:
 | `BRAVE_API_KEY` | *(unset)* | Brave Search API key. 2000 queries a month for free. |
 | `TAVILY_API_KEY` | *(unset)* | Tavily API key. 1000 queries a month for free. |
 | `DOC_URL` | `http://127.0.0.1:8788` | Where the document service listens. If it is not there, the two routes that need it say so. |
+| `FC_REQUIRE_TOKEN` | *(off)* | `1` turns on the proof-of-work gate: `/v1/chat/completions` then needs an `X-FC-Token` header (`401` with `code` `token_required`, `token_invalid` or `token_expired` otherwise). The page gets the token from `GET /tools/challenge` (find `number` with `SHA-256(salt + number) = challenge`) and `POST /tools/token` with `{salt, number, challenge, signature}`; each challenge can be redeemed once. |
+| `FC_ENFORCE_POLICY` | *(off)* | `1` rewrites every chat request to the fixed parameters in `freechat-policy.json`: model, system prompt (client `system` text is kept as custom instructions, at most 8000 characters), `stream: true`, the `max_tokens` ceiling, Free Chat's own tools only; `n`, `response_format`, `tool_choice` and other fields are dropped. Requests up to 32 MB. |
+| `TRUST_PROXY` | *(off)* | `1` when nginx sits in front: the token is tied to `X-Real-IP`, and `X-Real-IP` / `X-Forwarded-For` are passed on to the upstream. |
+| `FC_TOKEN_SECRET` | *(random)* | Signing key for challenges and tokens. Unset means a new random key at every start, which voids all tokens; pages fetch a new one by themselves. |
+| `FC_POW_MAX` | `100000` | Search range of the challenge. A browser computes about half of it on average. |
+| `FC_TOKEN_TTL_SEC` | `600` | How long a token lasts. Pages renew it a minute before it runs out. |
 
 If the proxy itself runs behind an HTTP proxy, add `127.0.0.1` to `NO_PROXY` —
 otherwise the request to the document service goes out through that proxy too

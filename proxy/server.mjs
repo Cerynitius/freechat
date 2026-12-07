@@ -43,6 +43,13 @@ const env = {
   BRAVE_API_KEY: String(process.env.BRAVE_API_KEY || '').trim(),
   TAVILY_API_KEY: String(process.env.TAVILY_API_KEY || '').trim(),
   DOC_URL: String(process.env.DOC_URL || 'http://127.0.0.1:8788').trim(),
+  // 公开入口的两道闸（guard.js）
+  FC_REQUIRE_TOKEN: process.env.FC_REQUIRE_TOKEN,
+  FC_ENFORCE_POLICY: process.env.FC_ENFORCE_POLICY,
+  TRUST_PROXY: process.env.TRUST_PROXY,
+  FC_TOKEN_SECRET: process.env.FC_TOKEN_SECRET,
+  FC_POW_MAX: process.env.FC_POW_MAX,
+  FC_TOKEN_TTL_SEC: process.env.FC_TOKEN_TTL_SEC,
 }
 
 /**
@@ -59,7 +66,7 @@ process.on('uncaughtException', (err) => {
 })
 
 /** Node 的 IncomingMessage 转成 Web 的 Request。 */
-function toWebRequest(req) {
+function toWebRequest(req, signal) {
   const hostHeader = req.headers.host || 'localhost'
   const headers = new Headers()
   for (const [name, value] of Object.entries(req.headers)) {
@@ -71,7 +78,7 @@ function toWebRequest(req) {
     }
   }
 
-  const init = { method: req.method, headers }
+  const init = { method: req.method, headers, signal }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     // IncomingMessage 是 Node 流，包成 Web 的 ReadableStream 才能原样接过去
     init.body = Readable.toWeb(req)
@@ -86,7 +93,7 @@ function toWebRequest(req) {
  * 头先写出去（flushHeaders），然后逐块 res.write() —— 绝不能 await res.text()
  * 之类把整个响应读完再一次性吐出去，那样 SSE 的流式就没了。
  */
-async function sendWebResponse(res, response) {
+async function sendWebResponse(res, response, abort) {
   const headers = {}
   for (const [name, value] of response.headers) headers[name] = value
   res.writeHead(response.status, headers)
@@ -97,6 +104,13 @@ async function sendWebResponse(res, response) {
     return
   }
   const reader = response.body.getReader()
+  // 访客断开（关页面、点停止）：不再往上游要数据 —— 上游那次生成跟着停，
+  // 不然它会在后台继续跑，而 nginx 那边的并发计数已经放掉了
+  res.on('close', () => {
+    if (res.writableFinished) return
+    abort()
+    reader.cancel().catch(() => {})
+  })
   try {
     for (;;) {
       const { done, value } = await reader.read()
@@ -111,9 +125,15 @@ async function sendWebResponse(res, response) {
 const server = createServer((req, res) => {
   ;(async () => {
     try {
-      const request = toWebRequest(req)
+      const controller = new AbortController()
+      const abort = () => controller.abort()
+      // 请求体还没发完、上游还没回头就断开的情况也要停
+      res.on('close', () => {
+        if (!res.writableFinished) abort()
+      })
+      const request = toWebRequest(req, controller.signal)
       const response = await handleRequest(request, env)
-      await sendWebResponse(res, response)
+      await sendWebResponse(res, response, abort)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       if (!res.headersSent) {

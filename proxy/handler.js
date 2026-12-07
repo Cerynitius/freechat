@@ -10,6 +10,7 @@
  */
 
 import { TOOL_PATHS, handleToolRequest } from './tools.js'
+import { createGuard, enforceChatPolicy } from './guard.js'
 
 /** 上游默认地址。只有这个 IP + 这个端口能通，http:// 会被 nginx 用 400 挡掉。 */
 export const DEFAULT_UPSTREAM = 'https://182.92.245.176:1920'
@@ -98,8 +99,38 @@ function resolveConfig(env) {
      * 只有隧道那台机器上才有。
      */
     frontDoor: Boolean(String(source.UPSTREAM_POINTER || '').trim()),
+    /** 聊天要带人机校验令牌（X-FC-Token）才放行；/tools/challenge 和 /tools/token 跟着开 */
+    requireToken: isOn(source.FC_REQUIRE_TOKEN),
+    /** 聊天请求按 Free Chat 固定参数改写（见 guard.js） */
+    enforcePolicy: isOn(source.FC_ENFORCE_POLICY),
+    /** 前面是自己的 nginx：信它给的 X-Real-IP，并把访客 IP 转给上游 */
+    trustProxy: isOn(source.TRUST_PROXY),
+    guardOptions: {
+      secret: source.FC_TOKEN_SECRET,
+      maxNumber: source.FC_POW_MAX,
+      tokenTtlMs: Number(source.FC_TOKEN_TTL_SEC) * 1000 || undefined,
+    },
   }
 }
+
+function isOn(value) {
+  return /^(1|true|yes|on)$/i.test(String(value ?? '').trim())
+}
+
+/** 令牌服务一个进程只建一次：签名密钥和「用过的题」都在它里面。 */
+let guardInstance = null
+function getGuard(config) {
+  guardInstance ||= createGuard(config.guardOptions)
+  return guardInstance
+}
+
+/** 访客 IP —— 只在前面是自己的 nginx 时才信 X-Real-IP。 */
+function clientIp(request, config) {
+  return config.trustProxy ? String(request.headers.get('X-Real-IP') || '').trim() : ''
+}
+
+/** 请求体上限：6 张图（每张不到 520 KB）加上长对话，32 MB 绰绰有余。 */
+const MAX_CHAT_BODY = 32 * 1024 * 1024
 
 /**
  * 上游地址可以来自「指针」—— 一个公开可读的文本文件，里面写着当前隧道地址。
@@ -215,6 +246,12 @@ function buildUpstreamHeaders(request, config) {
   }
   // 明确要明文：省掉一整类「解压了两遍 / 长度对不上」的坑（见 buildUpstreamResponse）
   headers.set('Accept-Encoding', 'identity')
+  if (config.trustProxy) {
+    for (const name of ['X-Real-IP', 'X-Forwarded-For']) {
+      const value = request.headers.get(name)
+      if (value) headers.set(name, value)
+    }
+  }
   return headers
 }
 
@@ -362,6 +399,24 @@ export async function handleRequest(request, env) {
     return handlePing(request, { ...config, upstream }, cors)
   }
 
+  if (config.requireToken && path === '/tools/challenge' && request.method === 'GET') {
+    const res = jsonResponse(200, await getGuard(config).challenge(), cors)
+    res.headers.set('Cache-Control', 'no-store')
+    return res
+  }
+  if (config.requireToken && path === '/tools/token' && request.method === 'POST') {
+    let body = null
+    try {
+      body = JSON.parse((await request.text()).slice(0, 4096))
+    } catch {
+      // 落到下面的 bad_solution
+    }
+    const result = await getGuard(config).redeem(body, clientIp(request, config))
+    return result.ok
+      ? jsonResponse(200, result, cors)
+      : jsonResponse(400, { error: { type: 'auth_error', code: result.code, message: '人机校验没通过' } }, cors)
+  }
+
   // 工具请求有两种走法：
   //
   //   前门模式（UPSTREAM_POINTER 有值 = 这个部署是固定入口，前面还有隧道）
@@ -387,12 +442,45 @@ export async function handleRequest(request, env) {
     )
   }
 
+  const isChat = path === '/v1/chat/completions'
+  if (isChat && config.requireToken) {
+    const code = await getGuard(config).check(request.headers.get('X-FC-Token'), clientIp(request, config))
+    if (code) {
+      return jsonResponse(
+        401,
+        { error: { type: 'auth_error', code, message: '需要先通过人机校验（刷新页面会自动重做）' } },
+        cors,
+      )
+    }
+  }
+
   const upstreamUrl = upstream + path + url.search
   const init = {
     method: request.method,
     headers: buildUpstreamHeaders(request, config),
+    // 访客断开时这个信号会触发（server.mjs），上游那次生成跟着停
+    signal: request.signal,
   }
-  if (request.method !== 'GET' && request.method !== 'HEAD' && request.body) {
+  if (isChat && config.enforcePolicy) {
+    if (request.method !== 'POST') {
+      return jsonResponse(405, { error: { type: 'invalid_request', message: '只接受 POST' } }, cors)
+    }
+    const declared = Number(request.headers.get('Content-Length') || 0)
+    const raw = declared > MAX_CHAT_BODY ? '' : await request.text()
+    if (declared > MAX_CHAT_BODY || raw.length > MAX_CHAT_BODY) {
+      return jsonResponse(413, { error: { type: 'invalid_request', message: '请求体太大' } }, cors)
+    }
+    let parsed
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return jsonResponse(400, { error: { type: 'invalid_request', message: '请求体不是合法的 JSON' } }, cors)
+    }
+    const out = enforceChatPolicy(parsed)
+    if (!out.ok) return jsonResponse(400, { error: { type: 'invalid_request', message: out.message } }, cors)
+    init.headers.set('Content-Type', 'application/json')
+    init.body = JSON.stringify(out.body)
+  } else if (request.method !== 'GET' && request.method !== 'HEAD' && request.body) {
     // body 直接接过去，不缓冲 —— 一旦读成字符串再吐出去，流式就没了
     init.body = request.body
     init.duplex = 'half'

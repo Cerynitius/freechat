@@ -8,6 +8,7 @@ import './styles.css'
 import { App } from './App'
 import { useApp } from '@/state/store'
 import { applyTheme } from '@/lib/theme'
+import { prefetchToken } from '@/lib/guard'
 
 /**
  * 主题要在 React 挂载**之前**贴到 <html> 上。
@@ -22,6 +23,9 @@ document.documentElement.dataset.fontSize = useApp.getState().settings.fontSize
 
 const container = document.getElementById('root')
 if (!container) throw new Error('找不到 #root 挂载点')
+
+// 公开站点的人机校验令牌：后台先换好，第一句话不用等（服务端没开这道闸时什么也不做）
+prefetchToken()
 
 createRoot(container).render(
   <StrictMode>

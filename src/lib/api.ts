@@ -1,4 +1,5 @@
 import { API_KEY, BASE_URL, PROXY_URL } from '@/config'
+import { currentToken, refreshToken } from './guard'
 
 export type ApiErrorKind = 'network' | 'http' | 'parse' | 'abort'
 
@@ -51,7 +52,26 @@ export function buildHeaders(): Record<string, string> {
     Accept: 'text/event-stream, application/json',
   }
   if (API_KEY) h['Authorization'] = `Bearer ${API_KEY}`
+  // 人机校验令牌：只在手里有的时候带（服务端没开这道闸时不带，免得多一个预检头）
+  const token = currentToken()
+  if (token) h['X-FC-Token'] = token
   return h
+}
+
+/**
+ * 发一次聊天请求。令牌没有、过期或换了网络（服务端回 401 + token_*）时，
+ * 重新做一次人机校验再发一遍 —— 只重试这一次。
+ */
+export async function postChat(body: unknown, signal?: AbortSignal): Promise<Response> {
+  const send = (): Promise<Response> =>
+    fetch(chatEndpoint(), { method: 'POST', headers: buildHeaders(), body: JSON.stringify(body), signal })
+  const res = await send()
+  if (res.status !== 401) return res
+  const code = extractCode(await res.clone().text().catch(() => ''))
+  if (!code?.startsWith('token_')) return res
+  const token = await refreshToken()
+  if (!token || signal?.aborted) return res
+  return send()
 }
 
 /** 上游错误正文里能认出来的几样东西 */
@@ -107,6 +127,14 @@ function friendly(status: number, info: UpstreamError): { message: string; detai
     return {
       message:
         '上游同时只接一个请求（服务商最大并行数 1），这次被挤掉了 —— 得等前一个跑完。',
+      detail: raw,
+    }
+  }
+
+  // 人机校验令牌没过（重做一次也没换到）
+  if (status === 401 && code.startsWith('token_')) {
+    return {
+      message: '人机校验没通过，刷新页面再试一次。',
       detail: raw,
     }
   }
