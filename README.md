@@ -155,14 +155,14 @@ See [Deployment](#deployment) for the full procedure.
 | Certificate | A valid Let's Encrypt IP certificate whose SAN contains the IP address and no DNS name, so browsers accept it without a warning and no certificate workaround is needed. |
 | Allowed routes | `POST /v1/chat/completions`, `GET /v1/models`, `GET /health`. Every other path returns `403`. |
 | Authentication | `Authorization: Bearer <key>` on every request. |
-| Streaming | Mandatory. `stream: false` is rejected with `400 stream_required`. |
+| Streaming | Optional. `stream: false` returns a single JSON response (measured 2026-12-07). The client always streams. |
 | Reasoning channel | `delta.content` (answer) and `delta.reasoning` (thinking) are independent fields of the SSE frames. vLLM names the thinking field `reasoning`; the client also reads `reasoning_content`, the DeepSeek-style name. |
-| Termination | `finish_reason: "stop"`, or `"length"` when the token budget runs out. There is no `usage` field in any frame. |
+| Termination | `finish_reason: "stop"`, or `"length"` when the token budget runs out. A plain stream carries no `usage`; with `stream_options: {"include_usage": true}` the last frame before `[DONE]` carries it, and a non-streaming response always does (measured 2026-12-07). |
 | Reasoning effort | Accepts `off`, `none`, `low`, `high`, and `max`. The gateway translates them for Qwen4: `off` and `none` turn thinking off, `max` becomes the model's `xhigh`. |
 | Sampling | Supports the `system` role, `temperature`, `top_p`, and `stop`. |
 | Tool calling | Supported, in the standard OpenAI shape: the model answers with `delta.tool_calls` (arguments streamed in pieces) and `finish_reason: "tool_calls"`, and it accepts the `role: "tool"` message that carries the result back. Measured, not assumed. |
 
-Because the server never reports token usage, the interface shows no usage counter at all. There is nothing to estimate and nothing to display.
+The client does not ask for `include_usage`, so the interface shows no usage counter.
 
 ### The token budget
 

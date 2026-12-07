@@ -155,14 +155,14 @@ $env:API_KEY = "sk-your-key"; npm run tunnel
 | 证书 | 有效的 Let's Encrypt IP 证书，SAN 里含这个 IP，不含任何 DNS 名，浏览器直接认，没有证书告警，也不需要任何证书绕过手段。 |
 | 放行的路由 | `POST /v1/chat/completions`、`GET /v1/models`、`GET /health`。其余路径一律 `403`。 |
 | 鉴权 | 每个请求都要带 `Authorization: Bearer <key>`。 |
-| 流式 | 强制要求。`stream: false` 会直接被 `400 stream_required` 挡掉。 |
+| 流式 | 可选。`stream: false` 返回一个完整的 JSON 响应（2026-12-07 实测）。客户端始终用流式。 |
 | 思考通道 | `delta.content`（正文）和 `delta.reasoning`（思考）是 SSE 帧里彼此独立的字段。vLLM 把思考字段叫 `reasoning`；客户端也认 DeepSeek 风格的 `reasoning_content`。 |
-| 结束标记 | `finish_reason: "stop"`；token 预算用尽时是 `"length"`。任何一帧里都没有 `usage` 字段。 |
+| 结束标记 | `finish_reason: "stop"`；token 预算用尽时是 `"length"`。普通流式不带 `usage`；带上 `stream_options: {"include_usage": true}` 时，`[DONE]` 之前的最后一帧里有；非流式响应总是带（2026-12-07 实测）。 |
 | 思考档位 | 接受 `off`、`none`、`low`、`high`、`max`。网关替 Qwen4 换算：`off` 和 `none` 关闭思考，`max` 换成模型的 `xhigh`。 |
 | 采样参数 | 支持 `system` 角色、`temperature`、`top_p`、`stop`。 |
 | 工具调用 | 支持，走的是 OpenAI 的标准形状：模型回 `delta.tool_calls`（参数分片下发）、`finish_reason: "tool_calls"`，也接受随后那条带结果的 `role: "tool"` 消息。实测出来的，不是猜的。 |
 
-服务端永远不报 token 用量，所以界面上干脆不显示任何用量计数 —— 没有可估的数，也就没有要显示的数。
+客户端不请求 `include_usage`，所以界面上不显示用量计数。
 
 ### token 预算
 
