@@ -7,7 +7,7 @@
 ![许可证 MIT](https://img.shields.io/badge/license-MIT-111111?style=flat-square)
 ![版本 0.2.0](https://img.shields.io/badge/version-0.2.0-111111?style=flat-square)
 ![部署 GitHub Pages](https://img.shields.io/badge/deploy-GitHub%20Pages-111111?style=flat-square)
-[![一键部署到 Cloudflare](https://deploy.workers.dev/button)](https://deploy.workers.dev/?url=https://github.com/JiHuiYiYou/hippocrenes-model-chat)
+[![一键部署到 Cloudflare](https://deploy.workers.dev/button)](https://deploy.workers.dev/?url=https://github.com/Cerynitius/freechat)
 
 默认情况下代理托管在 GitHub Actions runner 上（公开仓库的 Actions 不收钱），GitHub Pages 上的站点则连一个地址固定的 Cloudflare Worker，由它跟着隧道走。这个 Cloudflare 按钮部署的就是那个 Worker 入口。跑不了在 Workers 上的是**代理本身**：上游是裸 IP，证书只有 IP SAN，Workers 的边缘节点连不上。详见[为什么这个代理跑不了在 Cloudflare Workers 上](#workers)。
 
@@ -22,7 +22,9 @@
 
 上游用 Server-Sent Events 讲 OpenAI 的 chat-completions 协议，用 `curl` 完全正常，但它一个 CORS 响应头都不给，浏览器页面没法直接调。所以仓库里带了一份零依赖的反向代理，放在 `proxy/` 目录下，专门解决浏览器需要的三件事：自己应答 CORS 预检、在服务端注入 API key、把 SSE 原样流式透传。
 
-这个上游只能通过「TLS + 裸 IP」访问，证书里也只写了那个 IP，没有域名。仓库里所有部署上的限制都从这一条事实推出来：代理必须跑在一台有完整网络访问权的机器上，而 Cloudflare Workers 不是这样的地方。详见[为什么这个代理跑不了在 Cloudflare Workers 上](#workers)。GitHub Actions runner 就是这样的地方：公开仓库的 Actions 不收钱，也不用你准备任何东西，所以默认就托管在那里。
+这个上游只能通过「TLS + 裸 IP」访问，证书里也只写了那个 IP，没有域名。仓库里所有部署上的限制都从这一条事实推出来：代理必须跑在一台有完整网络访问权的机器上，而 Cloudflare Workers 不是这样的地方。详见[为什么这个代理跑不了在 Cloudflare Workers 上](#workers)。GitHub Actions runner 就是这样的地方：公开仓库的 Actions 不收钱，也不用你准备任何东西，所以 2026-11-21 之前默认托管在那里。
+
+线上站点 `https://ruixiuzhang.com/freechat` 聊天时不经过这个代理。源站自己的 nginx 为它开了一个 `/freechat/` 前缀：`/freechat/v1/chat/completions` 对 `https://ruixiuzhang.com` 和 `https://cerynitius.github.io` 应答 CORS 预检，在服务端带上 API key，每个访客 IP 同时只能跑一个生成（第二个回 `429`，带 `Retry-After: 5`）；`/freechat/tools/` 转给本仓库的 `proxy/`（搜索、抓取）和文档服务，每个 IP 同时最多 2 个工具调用、每分钟最多 30 次。构建默认的 `PROXY_URL` 就是 `https://182.92.245.176:1920/freechat`。
 
 这个仓库里全是静态的东西：构建产物就是纯 HTML、CSS 和 JavaScript，扔到 GitHub Pages 或者任意静态服务器都能跑。没有自带的后端，没有数据库，也没有账号体系。
 
@@ -54,12 +56,12 @@
 | 欢迎界面 | 每次进来都是一个新的空会话，老的都在侧边栏里点一下就到；品牌字在一个字一个字写出来，写完留一道金线 —— 不想看动效的人直接看到写完的样子 |
 | 响应式 | 一套布局，从窄屏手机一直适配到宽屏桌面 |
 
-明确不做：图片输入（这个 API 没有视觉能力 —— 图片走 OCR 认字）、多模型切换（只有一个模型）。
+明确不做：多模型切换（只有一个模型）。图片输入还没接：`qwen4-35b` 能看图，但客户端目前把图片交给 `ocr` 工具认字，只把文字给模型。
 
 <a id="quickstart"></a>
 ## 快速开始
 
-线上站点已经能用了。代理托管在 GitHub Actions runner 上，GitHub Pages 上的站点连的是一个地址固定的 Cloudflare Worker，所以什么都不用配，也不用注册任何账号：打开站点直接开始聊。
+线上站点已经能用了：打开 `https://ruixiuzhang.com/freechat` 直接开始聊。它连的是源站的 `/freechat/` 入口（见[代理跑在哪](#hosting)），什么都不用配，也不用注册任何账号。
 
 想跑自己那份的话，克隆下来装完依赖就行。本地代理不用注册，也不用在任何地方开账号。
 
@@ -222,7 +224,9 @@ pip install -r proxy/requirements-doc.txt
 npm run doc          # http://127.0.0.1:8788
 ```
 
-代理通过 `DOC_URL` 找它，默认是 `http://127.0.0.1:8788`。
+代理通过 `DOC_URL` 找它，默认是 `http://127.0.0.1:8788`。请求体最大 30 MB（超了回 `413`）。OCR 默认跑在 CPU 上；`OCR_CUDA=1` 改用显卡（需要 GPU 版 ONNX Runtime；用 `CUDA_VISIBLE_DEVICES` 选卡），显存封顶 `OCR_GPU_MEM_MB`，默认 3072 MB。
+
+附件交给模型和工具时用内容哈希命名（文件 SHA-256 的前 8 位十六进制加扩展名），文件名里的怪字符不会让工具调用出错；界面上仍显示原名。
 
 老版的 `.doc` 和 `.ppt`（2007 年以前那个二进制格式）解析不了 —— 工具会明说，并让你另存为 `.docx`。
 
@@ -282,9 +286,11 @@ POST /v1/chat/completions  ->  同样零 CORS 头
 <a id="hosting"></a>
 ### 代理跑在哪
 
-三种放法，按值得尝试的顺序排。第一种不用注册账号、不用自己备机器，也一分钱不花。
+线上站点 `https://ruixiuzhang.com/freechat` 聊天时不经过这个代理。源站自己的 nginx 为它开了一个 `/freechat/` 前缀：`/freechat/v1/chat/completions` 对 `https://ruixiuzhang.com` 和 `https://cerynitius.github.io` 应答 CORS 预检，在服务端带上 API key，每个访客 IP 同时只能跑一个生成（第二个回 `429`，带 `Retry-After: 5`）；`/freechat/tools/` 转给本仓库的 `proxy/`（搜索、抓取）和文档服务，每个 IP 同时最多 2 个工具调用、每分钟最多 30 次。构建默认的 `PROXY_URL` 就是 `https://182.92.245.176:1920/freechat`。
 
-#### A、GitHub Actions（默认，零成本零注册）
+自己部署一份时，代理有三种放法，按值得尝试的顺序排。第一种不用注册账号、不用自己备机器，也一分钱不花。
+
+#### A、GitHub Actions（零成本零注册；2026-11-21 起只能手动启动）
 
 代理跑在 GitHub Actions runner 上。公开仓库的 Actions 分钟数不收费，所以这条路不花钱，也不用你自己开账号。
 
@@ -444,7 +450,7 @@ key 可以放在两个地方：
 
 仓库自带一条自动构建发布的 workflow。
 
-1. **把仓库推到 GitHub。** 目标仓库是 `https://github.com/JiHuiYiYou/hippocrenes-model-chat`。
+1. **把仓库推到 GitHub。** 这份仓库在 `https://github.com/Cerynitius/freechat`；推到 `main` 就会发布 `https://ruixiuzhang.com/freechat`。
 2. **加仓库 secret。** 在仓库的**设置**、**Secrets and variables**、**Actions** 里新建一个仓库 secret，名字叫 `VITE_API_KEY`，把上游 key 填进去。这个 secret 在构建期注入，绝不会进仓库。
 3. **加仓库变量。** 新建一个仓库变量 `VITE_PROXY_URL`，填**你代理的公网地址** —— 浏览器访问得到的那个地址，不是本机地址。这是唯一决定构建产物往哪儿发请求的开关。不填的话，站点会直接调源站，而源站一个 CORS 头都不给，浏览器会把每个响应都丢掉。只有当你把站点部署在「能带着 CORS 头访问源站」的地方时，才可以不填。
 
@@ -452,7 +458,8 @@ key 可以放在两个地方：
 
    | 代理跑在哪 | `VITE_PROXY_URL` 填什么 |
    |---|---|
-   | GitHub Actions（默认） | 隧道前面那个 Cloudflare Worker 的地址。它不会变，所以站点构建一次就一直有效。 |
+   | 源站的 `/freechat/` 入口（线上站点） | 不用填：构建默认就是 `https://182.92.245.176:1920/freechat`。 |
+   | GitHub Actions | 隧道前面那个 Cloudflare Worker 的地址。它不会变，所以站点构建一次就一直有效。 |
    | 本机代理 + Cloudflare 快速隧道 | `npm run tunnel` 打出来的 `https://<随机串>.trycloudflare.com` 地址。脚本会自己把它写进这个变量。 |
    | Vercel | `https://<你的项目名>.vercel.app` |
    | Deno Deploy | `https://<你的项目名>.deno.dev` |
@@ -470,8 +477,8 @@ key 可以放在两个地方：
 
 站点要连得上模型，`Tunnel` 这条 workflow 就得跑着。关于它有两件事值得知道：
 
-- **GitHub 的 cron 在这个仓库上一度没被触发过。** workflow 里留了 `cron: 17 */4 * * *` 当兜底，但实测它一直没跑（2026-11-20，12:17Z 和 16:17Z 两个时点都没动静），于是每轮隧道到点被杀之后没人接手，站点就断着 —— 浏览器里报 `HTTP 530 · error code: 1016`（连接器还活着，但那头的代理进程先被收走了）或 `1033`。所以交接改成由**上一轮自己叫起下一轮**，不指望定时器。定时器哪天醒了也不碍事：兜底触发的那一轮会先探当前隧道，还活着就退位，不跟自续链抢指针。
-- **仓库 60 天没有活动，GitHub 会停掉定时工作流。** 连续 60 天没有任何活动，cron 就不再触发，隧道也就不会再起来。推一个 commit，或者到 **Actions** 标签页手动跑一次 `Tunnel`，就能把它救回来。
+- **这条 workflow 已经没有定时触发。** 2026-11-21 起线上站点不走隧道，`cron: 17 */4 * * *` 兜底也删了：`Tunnel` 只在 **Actions** 标签页手动启动时才跑，启动之后每一轮自己叫起下一轮。来由：GitHub 的 cron 在这个仓库上一直没被触发过（2026-11-20，12:17Z 和 16:17Z 两个时点都没动静），于是每轮隧道到点被杀之后没人接手，站点就断着 —— 浏览器里报 `HTTP 530 · error code: 1016`（连接器还活着，但那头的代理进程先被收走了）或 `1033`。所以交接改成由**上一轮自己叫起下一轮**，不指望定时器。定时器哪天醒了也不碍事：兜底触发的那一轮会先探当前隧道，还活着就退位，不跟自续链抢指针。
+- **链断了没人会重启它。** 交接一旦失败，整条链就停了；到 **Actions** 标签页手动跑一次 `Tunnel` 才能救回来。
 
 ### 自建部署
 
@@ -493,7 +500,7 @@ VITE_PROXY_URL=https://proxy.example.com npm run build
 
 ### 部署不做的事
 
-部署只发布静态文件。它不转发接口，不在服务端存会话，也不做限流。会话存在访客自己的浏览器里，唯一可能进浏览器的 key，只有你自己决定编译进去的那一个。
+Pages 部署只发布静态文件。它不转发接口，不在服务端存会话，也不做限流。会话存在访客自己的浏览器里，唯一可能进浏览器的 key，只有你自己决定编译进去的那一个。线上站点的接口入口、key 和按 IP 的限制都在源站 nginx 上（见[代理跑在哪](#hosting)）；它后面的网关按请求记元数据（时间、模型、状态码、token 数、耗时），不记消息内容。
 
 <a id="settings"></a>
 ## 可调项

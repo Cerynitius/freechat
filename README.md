@@ -7,7 +7,7 @@
 ![License MIT](https://img.shields.io/badge/license-MIT-111111?style=flat-square)
 ![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-111111?style=flat-square)
 ![Deploy GitHub Pages](https://img.shields.io/badge/deploy-GitHub%20Pages-111111?style=flat-square)
-[![Deploy to Cloudflare](https://deploy.workers.dev/button)](https://deploy.workers.dev/?url=https://github.com/JiHuiYiYou/hippocrenes-model-chat)
+[![Deploy to Cloudflare](https://deploy.workers.dev/button)](https://deploy.workers.dev/?url=https://github.com/Cerynitius/freechat)
 
 By default the proxy is hosted on a GitHub Actions runner, which is free for a public repository, and the site on GitHub Pages talks to a fixed Cloudflare Worker address that follows the tunnel. The Cloudflare button still deploys that Worker entry point. What does not work is running the proxy itself on Cloudflare Workers: the upstream is a bare IP with an IP-only certificate, and the Workers edge refuses to connect to it. See [Why this proxy cannot run on Cloudflare Workers](#workers).
 
@@ -22,7 +22,9 @@ There is no model picker and no generic API configuration. The origin URL, the m
 
 The upstream speaks the OpenAI chat-completions protocol over Server-Sent Events and is perfectly usable from `curl`, but it serves no CORS headers at all, so a browser page cannot talk to it directly. The repository therefore ships a zero-dependency reverse proxy in `proxy/` that fixes the three things a browser needs: it answers the CORS preflight itself, injects the API key from the server side, and streams the SSE response through untouched.
 
-That upstream is reached over TLS at a bare IP address, and its certificate names only that IP. Every deployment constraint in this repository follows from that one fact: the proxy has to run somewhere with unrestricted network access, and Cloudflare Workers is not such a place. See [Why this proxy cannot run on Cloudflare Workers](#workers). A GitHub Actions runner is such a place, it is free for a public repository, and it needs nothing from you, so that is where the proxy runs by default.
+That upstream is reached over TLS at a bare IP address, and its certificate names only that IP. Every deployment constraint in this repository follows from that one fact: the proxy has to run somewhere with unrestricted network access, and Cloudflare Workers is not such a place. See [Why this proxy cannot run on Cloudflare Workers](#workers). A GitHub Actions runner is such a place, it is free for a public repository, and it needs nothing from you, so that is where the proxy ran by default until 2026-11-21.
+
+The published site, `https://ruixiuzhang.com/freechat`, does not use this proxy for chat. The origin's own nginx serves a `/freechat/` prefix for it: `/freechat/v1/chat/completions` answers the CORS preflight for `https://ruixiuzhang.com` and `https://cerynitius.github.io`, adds the API key server side, and lets each visitor IP run one generation at a time (a second one gets `429` with `Retry-After: 5`); `/freechat/tools/` forwards to this repository's `proxy/` (search and fetch) and the document service, at most 2 tool calls in flight and 30 a minute per IP. The build's default `PROXY_URL` is `https://182.92.245.176:1920/freechat`.
 
 Everything in this repository is static: the built output is plain HTML, CSS, and JavaScript that can be served from GitHub Pages or any static file server. There is no backend of its own, no database, and no account system.
 
@@ -54,12 +56,12 @@ Everything in this repository is static: the built output is plain HTML, CSS, an
 | Welcome | Every visit opens on a fresh conversation; the previous ones are one click away in the sidebar. The title is written out letter by letter on a pale paper wash, with a hairline gold rule underneath — readers who ask for less motion get the finished page instead |
 | Responsive | One layout that adapts from narrow phones to wide desktops |
 
-Deliberately out of scope: image input (the API has no vision capability — a picture is read through OCR instead), and multi-model switching (there is a single model).
+Deliberately out of scope: multi-model switching (there is a single model). Image input is not wired up yet: `qwen4-35b` can see images, but the client sends a picture through the `ocr` tool and gives the model only the text.
 
 <a id="quickstart"></a>
 ## Quick Start
 
-The published site already works. The proxy is hosted on a GitHub Actions runner, and the site on GitHub Pages talks to a fixed Cloudflare Worker address, so there is nothing to configure and no account to create: open the site and start typing.
+The published site already works: open `https://ruixiuzhang.com/freechat` and start typing. It talks to the origin's `/freechat/` entry (see [Where the proxy runs](#hosting)), so there is nothing to configure and no account to create.
 
 To run your own copy instead, clone the repository and install the dependencies. The local proxy needs no registration and no account anywhere.
 
@@ -220,7 +222,9 @@ pip install -r proxy/requirements-doc.txt
 npm run doc          # http://127.0.0.1:8788
 ```
 
-The proxy reaches it at `DOC_URL`, which defaults to `http://127.0.0.1:8788`.
+The proxy reaches it at `DOC_URL`, which defaults to `http://127.0.0.1:8788`. A request body may be 30 MB at most (larger ones get `413`). OCR runs on the CPU; `OCR_CUDA=1` moves it to the GPU (needs the GPU build of ONNX Runtime; pick the card with `CUDA_VISIBLE_DEVICES`) with its memory capped at `OCR_GPU_MEM_MB`, 3072 MB by default.
+
+Attachments are given a content-hash name (the first 8 hex digits of the file's SHA-256 plus its extension) for the model and the tools, so odd characters in a file name cannot break a tool call; the interface still shows the original name.
 
 The old `.doc` and `.ppt` formats — the binary ones from before 2007 — are not supported. The tool says so and asks for a `.docx` instead.
 
@@ -280,9 +284,11 @@ That rules out the *proxy* on Workers. It does not rule out the *Worker* as a fr
 <a id="hosting"></a>
 ### Where the proxy runs
 
-Three ways to host it, in the order they are worth trying. The first one needs no account, no server of your own, and no money.
+The published site, `https://ruixiuzhang.com/freechat`, does not use this proxy for chat. The origin's own nginx serves a `/freechat/` prefix for it: `/freechat/v1/chat/completions` answers the CORS preflight for `https://ruixiuzhang.com` and `https://cerynitius.github.io`, adds the API key server side, and lets each visitor IP run one generation at a time (a second one gets `429` with `Retry-After: 5`); `/freechat/tools/` forwards to this repository's `proxy/` (search and fetch) and the document service, at most 2 tool calls in flight and 30 a minute per IP. The build's default `PROXY_URL` is `https://182.92.245.176:1920/freechat`.
 
-#### A. GitHub Actions (default, free, no registration)
+For your own copy there are three ways to host the proxy, in the order they are worth trying. The first one needs no account, no server of your own, and no money.
+
+#### A. GitHub Actions (free, no registration; manual start only since 2026-11-21)
 
 The proxy runs on a GitHub Actions runner. Actions minutes are free for public repositories, so this costs nothing and needs no account of your own.
 
@@ -442,7 +448,7 @@ Whichever path you choose, rotate the key periodically. A key that has been sitt
 
 The repository ships with a workflow that builds and publishes automatically.
 
-1. **Push the repository to GitHub.** The target repository is `https://github.com/JiHuiYiYou/hippocrenes-model-chat`.
+1. **Push the repository to GitHub.** This copy lives at `https://github.com/Cerynitius/freechat`; pushing to `main` publishes `https://ruixiuzhang.com/freechat`.
 2. **Add the repository secret.** Under **Settings**, then **Secrets and variables**, then **Actions**, create a repository secret named `VITE_API_KEY` and put the upstream key in it. The secret is injected at build time and never lands in the repository.
 3. **Add the repository variable.** Create a repository variable named `VITE_PROXY_URL` and set it to the **public address of your proxy** — the address a browser can reach, not a local one. This is the one setting that tells the built site where to send its requests. Without it the site calls the origin directly and the browser discards every response, because the origin serves no CORS headers. Leave it unset only if you host the site somewhere the origin is reachable with CORS headers.
 
@@ -450,7 +456,8 @@ The repository ships with a workflow that builds and publishes automatically.
 
    | Where the proxy runs | What to put in `VITE_PROXY_URL` |
    |---|---|
-   | GitHub Actions (default) | The address of the Cloudflare Worker in front of the tunnel. It never changes, so the site is built once and stays valid. |
+   | The origin's `/freechat/` entry (the published site) | Nothing: the build already defaults to `https://182.92.245.176:1920/freechat`. |
+   | GitHub Actions | The address of the Cloudflare Worker in front of the tunnel. It never changes, so the site is built once and stays valid. |
    | Local proxy behind a Cloudflare quick tunnel | The `https://<random>.trycloudflare.com` address printed by `npm run tunnel`. The script writes it into the variable for you. |
    | Vercel | `https://<your-project>.vercel.app` |
    | Deno Deploy | `https://<your-project>.deno.dev` |
@@ -468,8 +475,8 @@ The build uses a relative base path (`./`), so the same `dist/` directory also w
 
 The `Tunnel` workflow has to be running for the site to reach the model. Two things about it are worth knowing:
 
-- **GitHub's cron did not fire for this repository for a while.** The workflow keeps `cron: 17 */4 * * *` as a backstop, but it never ran (2026-11-20: neither the 12:17Z nor the 16:17Z slot moved), so every round of the tunnel was killed at its time limit with nobody taking over, and the site sat dark — the browser reported `HTTP 530 · error code: 1016` (the connector was still up, but the proxy process behind it had been taken away first) or `1033`. The handover therefore no longer depends on the scheduler: each round starts its own successor. Should the schedule ever wake up, it does no harm: a backstop-triggered round probes the tunnel the pointer names and stands down when it is still alive instead of fighting the chain for the pointer.
-- **GitHub stops the schedule after 60 days without activity.** If the repository sees no activity for 60 days, the cron schedule stops firing and the tunnel stops coming up. Push a commit, or start the `Tunnel` workflow by hand from the **Actions** tab, to bring it back.
+- **The workflow has no schedule any more.** Since 2026-11-21 the published site does not use the tunnel, and the `cron: 17 */4 * * *` backstop was removed: the `Tunnel` workflow runs only when started by hand from the **Actions** tab, and from then on each round starts its own successor. Background: GitHub's cron never fired for this repository (2026-11-20: neither the 12:17Z nor the 16:17Z slot moved), so every round of the tunnel was killed at its time limit with nobody taking over, and the site sat dark — the browser reported `HTTP 530 · error code: 1016` (the connector was still up, but the proxy process behind it had been taken away first) or `1033`. The handover therefore no longer depends on the scheduler: each round starts its own successor. Should the schedule ever wake up, it does no harm: a backstop-triggered round probes the tunnel the pointer names and stands down when it is still alive instead of fighting the chain for the pointer.
+- **Once the chain stops, nothing restarts it.** A failed handover ends the chain; start `Tunnel` by hand from the **Actions** tab to bring it back.
 
 ### Self-hosting
 
@@ -491,7 +498,7 @@ Put a TLS-terminating reverse proxy in front of it. Keep the whole chain on HTTP
 
 ### What the deployment does not do
 
-The deployment publishes static files only. It does not proxy the API, does not store conversations on a server, and does not rate-limit anything. Conversations live in the visitor's own browser, and the only key that ever reaches the browser is the one you choose to compile in.
+The Pages deployment publishes static files only. It does not proxy the API, does not store conversations on a server, and does not rate-limit anything. Conversations live in the visitor's own browser, and the only key that ever reaches the browser is the one you choose to compile in. On the published site the API entry, the key and the per-IP limits belong to the origin's nginx (see [Where the proxy runs](#hosting)); the gateway behind it records per-request metadata (time, model, status, token counts, timings), not message contents.
 
 <a id="settings"></a>
 ## Adjustable Options
