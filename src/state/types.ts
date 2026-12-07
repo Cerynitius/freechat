@@ -86,8 +86,14 @@ export interface WireToolCall {
  * 比 Role 宽 —— 工具那一轮里，助手消息要带 tool_calls，
  * 工具结果是一条 role:"tool" 的消息。
  */
+/** 用户消息的多段内容：文字 + 图片（OpenAI 的 image_url 写法，url 是 data URL） */
+export type ContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+
 export type OutgoingMessage =
-  | { role: 'user' | 'system'; content: string }
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | ContentPart[] }
   | { role: 'assistant'; content: string; tool_calls?: WireToolCall[] }
   | { role: 'tool'; tool_call_id: string; content: string }
 

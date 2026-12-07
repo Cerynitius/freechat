@@ -254,7 +254,7 @@ const ocr: Tool = {
     name: 'ocr',
     description:
       '把图片里的字认出来。给附件里的图片用 path，给网上的图片用 url。' +
-      '中英文都认，认不准的可能会错。',
+      '中英文都认，认不准的可能会错。附在消息里的图你本来就能看到，只在要逐字抄准大段文字、或者图没附上时才用。',
     parameters: {
       type: 'object',
       properties: {

@@ -42,7 +42,7 @@ Everything in this repository is static: the built output is plain HTML, CSS, an
 | Code | Syntax highlighting for 14 languages, with a working copy button on every code block |
 | Math | KaTeX rendering for inline `$...$`, display `$$...$$`, and the LaTeX-native `\(...\)` and `\[...\]`; a formula KaTeX cannot parse falls back to monospaced source instead of a wall of red |
 | Actions | Regenerate an answer, stop generation mid-flight, copy an answer as plain text or as Markdown, and rewrite a question — editing it drops the whole round that followed and asks again |
-| Tools | Four tools the model can reach for on its own: search the web, fetch a page, read an attachment, and read the text out of a picture. Every call shows up as a card in the answer, with its arguments and its result |
+| Tools | Four tools the model can reach for on its own: search the web, fetch a page, read an attachment, and read the text out of a picture (for exact transcription; the model sees attached pictures directly). Every call shows up as a card in the answer, with its arguments and its result |
 | Errors | Upstream failures are written for people: a full upstream says so and waits a minute before trying again, up to five times, a wrong key says where the key belongs, a dropped connection says which hop broke — the upstream's own words stay underneath, in smaller type, for the times that is not enough |
 | History | Conversations are stored in the browser's IndexedDB with no count limit, grouped by today, yesterday, this week, and earlier; each one is named automatically, can be renamed and pinned, and offers rename / pin / export / delete from a right-click menu; several tabs of the same browser stay in sync |
 | Search | The sidebar search box (`Ctrl+K`) looks through titles and every message body; space-separated words must all appear; results show the matching excerpt with highlights |
@@ -55,8 +55,9 @@ Everything in this repository is static: the built output is plain HTML, CSS, an
 | Layout | Persistent sidebar on desktop that can be folded away, drawer on phones, soft-keyboard aware on mobile through `visualViewport` |
 | Welcome | Every visit opens on a fresh conversation; the previous ones are one click away in the sidebar. The title is written out letter by letter on a pale paper wash, with a hairline gold rule underneath — readers who ask for less motion get the finished page instead |
 | Responsive | One layout that adapts from narrow phones to wide desktops |
+| Vision | Attached pictures go to the model itself: the browser scales each one to at most 2048 px on the long side and about 2.5 megapixels, re-encodes it as JPEG (white behind transparency), and keeps it under about 520 KB by lowering the quality and then the size. Each picture is attached once, to the first message that carries it, and a request carries the 6 most recent pictures at most, since the whole conversation is sent again every turn. Formats the browser cannot decode (HEIC, TIFF) and older pictures are still readable through `ocr` |
 
-Deliberately out of scope: multi-model switching (there is a single model). Image input is not wired up yet: `qwen4-35b` can see images, but the client sends a picture through the `ocr` tool and gives the model only the text.
+Deliberately out of scope: multi-model switching (there is a single model).
 
 <a id="quickstart"></a>
 ## Quick Start

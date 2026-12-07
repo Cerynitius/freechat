@@ -26,6 +26,11 @@ export interface Attachment {
   text?: string
   /** 二进制类：字节留在手上，要用的时候再传 */
   blob?: Blob
+  /**
+   * 图片：缩小、转成 JPEG 的 data URL，随消息直接发给模型看（qwen4-35b 能看图）。
+   * 浏览器解不开的格式（HEIC、TIFF…）没有这一栏，只能走 ocr 认字。
+   */
+  dataUrl?: string
 }
 
 /** 文本文件能有多大 —— 再大就不适合整个塞进对话了 */
@@ -112,7 +117,61 @@ export async function readAttachment(file: File): Promise<Attachment> {
     throw new Error(`${file.name} 太大（${Math.round(file.size / 1024 / 1024)}MB），读不了`)
   }
   attachment.blob = file
+  if (kind === 'image') attachment.dataUrl = await toVisionDataUrl(file)
   return attachment
+}
+
+/**
+ * 给模型看的图：长边不超过 VISION_MAX_EDGE、总像素不超过 VISION_MAX_PIXELS，转成 JPEG。
+ *
+ * 为什么要缩：请求经过源站入口到模型那一段只有约 0.4 MB/s，而且每一轮都要把整段对话
+ * （连同图）重新发一遍。2048 长边、约 250 万像素足够看清截图里的字，体积一般几百 KB。
+ * 透明背景先铺白，不然 JPEG 里会变成黑底。解不开就返回 undefined（退回 ocr）。
+ */
+const VISION_MAX_EDGE = 2048
+const VISION_MAX_PIXELS = 2_500_000
+const VISION_JPEG_QUALITY = 0.85
+/** data URL 的长度上限（字符）：约 520 KB 的 JPEG，经过 0.4 MB/s 的那一段约 1.3 秒 */
+const VISION_MAX_CHARS = 700_000
+
+async function toVisionDataUrl(file: Blob): Promise<string | undefined> {
+  let bitmap: ImageBitmap
+  try {
+    bitmap = await createImageBitmap(file)
+  } catch {
+    return undefined
+  }
+  try {
+    const { width, height } = bitmap
+    if (!width || !height) return undefined
+    const scale = Math.min(1, VISION_MAX_EDGE / Math.max(width, height), Math.sqrt(VISION_MAX_PIXELS / (width * height)))
+    const w = Math.max(1, Math.round(width * scale))
+    const h = Math.max(1, Math.round(height * scale))
+    // 先按默认质量编码；超过 VISION_MAX_CHARS 就降质量，还超就再缩一圈（细节多的照片、噪点图会很大）
+    for (const shrink of [1, 0.7, 0.5]) {
+      const cw = Math.max(1, Math.round(w * shrink))
+      const ch = Math.max(1, Math.round(h * shrink))
+      const canvas = document.createElement('canvas')
+      canvas.width = cw
+      canvas.height = ch
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return undefined
+      ctx.fillStyle = '#fff'
+      ctx.fillRect(0, 0, cw, ch)
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(bitmap, 0, 0, cw, ch)
+      for (const q of [VISION_JPEG_QUALITY, 0.7, 0.55]) {
+        const url = canvas.toDataURL('image/jpeg', q)
+        if (!url.startsWith('data:image/jpeg')) return undefined
+        if (url.length <= VISION_MAX_CHARS || (shrink === 0.5 && q === 0.55)) return url
+      }
+    }
+    return undefined
+  } catch {
+    return undefined
+  } finally {
+    bitmap.close()
+  }
 }
 
 /** 加一个文件 */

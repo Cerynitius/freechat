@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Vision: attached pictures are sent to the model as `image_url` parts (qwen4-35b can see). The browser scales them to at most 2048 px / about 2.5 MP and re-encodes them as JPEG under about 520 KB; each picture is attached once, at its first message, and a request carries the 6 most recent at most. The system prompt and the `ocr` description tell the model to look first and use `ocr` only for exact transcription or pictures that were not attached.
+
 ### Changed
 
 - The model is now `qwen4-35b` (Qwen4-35B-A3B, standard weights) instead of `dsv4-flash`. The thinking is read from vLLM's `delta.reasoning` as well as `reasoning_content`; the system prompt names the new model. The gateway maps `dsv4-flash` to `qwen4-35b` so old cached pages keep working. Both READMEs, `package.json` and the proxy README now say so.

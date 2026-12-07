@@ -2,6 +2,7 @@ import type {
   AppGet,
   AppSet,
   ChatSlice,
+  ContentPart,
   Conversation,
   Message,
   OutgoingMessage,
@@ -11,6 +12,7 @@ import { ApiError, isConcurrencyError } from '@/lib/api'
 import { describeTruncation, fetchTitle, runChat, type ChatOutcome } from '@/lib/chat'
 import { cleanTitle, deriveTitle } from '@/lib/title'
 import { runTool, toolDefinitions } from '@/lib/tools'
+import { findAttachment } from '@/lib/attachments'
 
 function uid(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
@@ -28,6 +30,14 @@ const FLUSH_MS = 80
 const MAX_TOOL_ROUNDS = 5
 
 /**
+ * 一次请求里最多直接附几张图（最近的几张）。
+ *
+ * 每一轮都要把整段对话重发一遍，图也跟着重发；源站入口到模型那一段只有约 0.4 MB/s，
+ * 一张缩过的图几百 KB。更早的图不再附上，模型要看可以用 ocr 认字。
+ */
+const MAX_VISION_IMAGES = 6
+
+/**
  * 把 store 里的消息翻成发给上游的格式。
  *
  * 工具那一轮在上游眼里是**两条**消息：一条带 tool_calls 的助手消息，
@@ -37,15 +47,40 @@ const MAX_TOOL_ROUNDS = 5
  * 只能反过来问用户「那文件叫什么名字」。
  */
 function toOutgoing(messages: Message[]): OutgoingMessage[] {
+  // 图片直接给模型看。附件在输入框里会一直挂着、跟着后面每条消息走，所以同一张图
+  // 只在第一次出现的那条消息里附上；而且只带最近的 MAX_VISION_IMAGES 张（每一轮都要连图重发）。
+  const firstSeen = new Map<string, string>()
+  messages.forEach((m, i) => {
+    if (m.role !== 'user') return
+    ;(m.attachments ?? []).forEach((n, j) => {
+      const a = findAttachment(n)
+      if (a?.dataUrl && !firstSeen.has(a.id)) firstSeen.set(a.id, `${i}:${j}`)
+    })
+  })
+  const visible = new Set([...firstSeen.values()].slice(-MAX_VISION_IMAGES))
+
   const out: OutgoingMessage[] = []
-  for (const m of messages) {
+  for (const [i, m] of messages.entries()) {
     if (m.role === 'user') {
       if (!m.content.trim()) continue
       const names = m.attachments ?? []
-      const note = names.length
-        ? `\n\n（这条消息带了附件：${names.join('、')}。用 read_file 读文档、ocr 认图片，path 填括号前面的文件名。）`
-        : ''
-      out.push({ role: 'user', content: m.content + note })
+      const images: ContentPart[] = []
+      const shown: string[] = []
+      names.forEach((n, j) => {
+        const url = visible.has(`${i}:${j}`) ? findAttachment(n)?.dataUrl : undefined
+        if (url) {
+          images.push({ type: 'image_url', image_url: { url } })
+          shown.push(n)
+        }
+      })
+      let note = ''
+      if (names.length) {
+        note = `\n\n（这条消息带了附件：${names.join('、')}。用 read_file 读文档、ocr 认图片里的字，path 填括号前面的文件名。`
+        if (shown.length) note += `其中 ${shown.map((n) => n.split(/[（(]原名/)[0]).join('、')} 已经附在这条消息里，你能直接看到。`
+        note += '）'
+      }
+      const text = m.content + note
+      out.push({ role: 'user', content: images.length ? [...images, { type: 'text', text }] : text })
       continue
     }
     if (m.role !== 'assistant') continue
