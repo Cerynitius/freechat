@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.2.0",
   "type": "module",
-  "description": "DeepSeek 风格的流式对话前端（OpenAI 兼容 SSE）",
+  "description": "Qwen4-35B 流式对话前端（OpenAI 兼容 SSE，界面参照 DeepSeek）",
   "scripts": {
     "dev": "vite",
     "proxy": "node proxy/server.mjs",

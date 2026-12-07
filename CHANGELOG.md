@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The model is now `qwen4-35b` (Qwen4-35B-A3B, standard weights) instead of `dsv4-flash`. The thinking is read from vLLM's `delta.reasoning` as well as `reasoning_content`; the system prompt names the new model. The gateway maps `dsv4-flash` to `qwen4-35b` so old cached pages keep working. Both READMEs, `package.json` and the proxy README now say so.
+
 ## [0.2.0] - 2026-11-21
 
 Renamed to **Free Chat** (fork of JiHuiYiYou/hippocrenes-model-chat).

@@ -11,12 +11,12 @@
 
 By default the proxy is hosted on a GitHub Actions runner, which is free for a public repository, and the site on GitHub Pages talks to a fixed Cloudflare Worker address that follows the tunnel. The Cloudflare button still deploys that Worker entry point. What does not work is running the proxy itself on Cloudflare Workers: the upstream is a bare IP with an IP-only certificate, and the Workers edge refuses to connect to it. See [Why this proxy cannot run on Cloudflare Workers](#workers).
 
-A ready-to-use streaming chat client for `dsv4-flash`, with a collapsible reasoning panel, code highlighting, KaTeX math, and full mobile support.
+A ready-to-use streaming chat client for `qwen4-35b`, with a collapsible reasoning panel, code highlighting, KaTeX math, and full mobile support.
 
 <a id="intro"></a>
 ## Introduction
 
-**Free Chat** (forked from [JiHuiYiYou/hippocrenes-model-chat](https://github.com/JiHuiYiYou/hippocrenes-model-chat)) is a single-page chat client built for exactly one model: `dsv4-flash` (DeepSeek-V4-Flash-0731-CRACK) at `https://182.92.245.176:1920`. It is styled after DeepSeek.com: a persistent sidebar on the desktop that can be folded away, a drawer on the phone, a blinking caret while the answer streams in, and a collapsible panel that shows the model's thinking separately from the answer, in a fixed-height window that scrolls as the thinking grows.
+**Free Chat** (forked from [JiHuiYiYou/hippocrenes-model-chat](https://github.com/JiHuiYiYou/hippocrenes-model-chat)) is a single-page chat client built for exactly one model: `qwen4-35b` (Qwen4-35B-A3B, the standard weights, served by vLLM on the site owner's own GPU) at `https://182.92.245.176:1920`. Until 2026-12-07 it was `dsv4-flash` (DeepSeek-V4-Flash); the gateway still maps that old name to `qwen4-35b`, so cached copies of the old page keep working. It is styled after DeepSeek.com: a persistent sidebar on the desktop that can be folded away, a drawer on the phone, a blinking caret while the answer streams in, and a collapsible panel that shows the model's thinking separately from the answer, in a fixed-height window that scrolls as the thinking grows.
 
 There is no model picker and no generic API configuration. The origin URL, the model id, the API key and the sampling parameters live in `src/config.ts`, which is the single source of truth. What the interface does let you adjust are habits: theme, font size, send key, reasoning effort, tools, and custom instructions, all stored in the visitor's own browser.
 
@@ -32,7 +32,7 @@ Everything in this repository is static: the built output is plain HTML, CSS, an
 | Area | Capability |
 |---|---|
 | Streaming | Server-Sent Events with a blinking typing caret; output is buffered to about twelve flushes per second so long answers stay smooth, and the view stays on the newest line until the reader scrolls up |
-| Reasoning | `reasoning_content` is rendered in its own panel, separate from the answer body: a fixed-height window in which the thinking scrolls up as it streams, its top edge softened instead of cut off, with a readout of how many seconds the model spent thinking |
+| Reasoning | The model's thinking (`delta.reasoning`) is rendered in its own panel, separate from the answer body: a fixed-height window in which the thinking scrolls up as it streams, its top edge softened instead of cut off, with a readout of how many seconds the model spent thinking |
 | Truncation | A cut-off answer says so: the message carries a notice telling a token-budget cut, a dropped connection, and an upstream filter apart |
 | Reasoning effort | Five levels: off, none, low, high, max. Picked from the chip at the bottom-left of the composer and sent as `reasoning_effort`; the default is `low` |
 | Context | Full multi-turn history is sent back with every request |
@@ -156,9 +156,9 @@ See [Deployment](#deployment) for the full procedure.
 | Allowed routes | `POST /v1/chat/completions`, `GET /v1/models`, `GET /health`. Every other path returns `403`. |
 | Authentication | `Authorization: Bearer <key>` on every request. |
 | Streaming | Mandatory. `stream: false` is rejected with `400 stream_required`. |
-| Reasoning channel | `delta.content` and `delta.reasoning_content` are two independent fields inside the same SSE frame. |
+| Reasoning channel | `delta.content` (answer) and `delta.reasoning` (thinking) are independent fields of the SSE frames. vLLM names the thinking field `reasoning`; the client also reads `reasoning_content`, the DeepSeek-style name. |
 | Termination | `finish_reason: "stop"`, or `"length"` when the token budget runs out. There is no `usage` field in any frame. |
-| Reasoning effort | Accepts `off`, `none`, `low`, `high`, and `max`. |
+| Reasoning effort | Accepts `off`, `none`, `low`, `high`, and `max`. The gateway translates them for Qwen4: `off` and `none` turn thinking off, `max` becomes the model's `xhigh`. |
 | Sampling | Supports the `system` role, `temperature`, `top_p`, and `stop`. |
 | Tool calling | Supported, in the standard OpenAI shape: the model answers with `delta.tool_calls` (arguments streamed in pieces) and `finish_reason: "tool_calls"`, and it accepts the `role: "tool"` message that carries the result back. Measured, not assumed. |
 
@@ -166,7 +166,7 @@ Because the server never reports token usage, the interface shows no usage count
 
 ### The token budget
 
-`max_tokens` is a **shared** budget: the upstream counts `reasoning_content` against it as well. A long think therefore eats the room the answer needs, and when the budget runs out the stream ends with `finish_reason: "length"` — usually in the middle of the reasoning, before the answer has even started. Measured against this upstream, a hard reasoning task at `max_tokens: 4096` spent all 4096 tokens on thinking and produced not a single token of answer.
+`max_tokens` is a **shared** budget: the upstream counts the thinking against it as well. A long think therefore eats the room the answer needs, and when the budget runs out the stream ends with `finish_reason: "length"` — usually in the middle of the reasoning, before the answer has even started. Measured against this upstream, a hard reasoning task at `max_tokens: 4096` spent all 4096 tokens on thinking and produced not a single token of answer.
 
 `MAX_TOKENS` is `131072` for that reason. The upstream takes that value without complaint, and it does not check it against the context window either: a 150,000-character prompt with `max_tokens: 131072` still comes back `200`. The value is a ceiling, not a target — in a side-by-side run the model wrote a *shorter* answer under the larger ceiling, because `max_tokens` says how much it may say, not how much it will.
 
@@ -233,8 +233,8 @@ There is no screen where the user picks a backend. The target is decided at buil
 | `BASE_URL` | Hardcoded in `src/config.ts` | The origin address. `https://182.92.245.176:1920`. |
 | `PROXY_URL` | `VITE_PROXY_URL`, or `http://127.0.0.1:8787` in development | The proxy's public address — the Worker's address in the default setup. When it is set, every request goes through the proxy; when it is empty, the request goes straight to the origin. |
 | `API_KEY` | `VITE_API_KEY` | The bearer token. Empty when the proxy injects the key server-side. |
-| `MODEL` | Hardcoded in `src/config.ts` | `dsv4-flash`. |
-| `TEMPERATURE`, `TOP_P`, `MAX_TOKENS`, `SYSTEM_PROMPT` | Hardcoded in `src/config.ts` | The sampling parameters. `0.7`, `1`, `131072`, and an empty system prompt. |
+| `MODEL` | Hardcoded in `src/config.ts` | `qwen4-35b`. |
+| `TEMPERATURE`, `TOP_P`, `MAX_TOKENS`, `SYSTEM_PROMPT` | Hardcoded in `src/config.ts` | The sampling parameters. `0.7`, `1`, `131072`, and a system prompt that states the model's identity (Qwen4-35B-A3B) and explains the tools. |
 
 The rule is one line long: **a configured proxy wins, otherwise the browser calls the origin directly.** The second half only works if the origin serves CORS headers, and it does not.
 

@@ -395,7 +395,7 @@ curl https://your-proxy.example/__ping
   "reachable": true,
   "latencyMs": 123,
   "error": null,
-  "sample": "{\"status\":\"ok\",\"model\":\"dsv4-flash\",...}",
+  "sample": "{\"status\":\"ok\",\"model\":\"qwen4-35b\",...}",
   "time": "2026-01-01T00:00:00.000Z",
   "upstreamStatus": 200
 }
@@ -432,7 +432,7 @@ curl -i https://your-proxy.example/v1/models -H "Authorization: Bearer sk-your-k
 # Streaming: chunks must arrive over time, not all at once
 curl -N https://your-proxy.example/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"model":"dsv4-flash","messages":[{"role":"user","content":"say hi"}],"stream":true,"reasoning_effort":"off"}'
+  -d '{"model":"qwen4-35b","messages":[{"role":"user","content":"say hi"}],"stream":true,"reasoning_effort":"off"}'
 
 # Path allowlist: 403 in the upstream's error shape
 curl -i https://your-proxy.example/v1/embeddings -X POST

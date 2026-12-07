@@ -11,12 +11,12 @@
 
 默认情况下代理托管在 GitHub Actions runner 上（公开仓库的 Actions 不收钱），GitHub Pages 上的站点则连一个地址固定的 Cloudflare Worker，由它跟着隧道走。这个 Cloudflare 按钮部署的就是那个 Worker 入口。跑不了在 Workers 上的是**代理本身**：上游是裸 IP，证书只有 IP SAN，Workers 的边缘节点连不上。详见[为什么这个代理跑不了在 Cloudflare Workers 上](#workers)。
 
-一个给 `dsv4-flash` 用的开箱即用流式对话客户端，带独立可折叠的思考面板、代码高亮、KaTeX 公式，手机和桌面都能用。
+一个给 `qwen4-35b` 用的开箱即用流式对话客户端，带独立可折叠的思考面板、代码高亮、KaTeX 公式，手机和桌面都能用。
 
 <a id="intro"></a>
 ## 项目简介
 
-**Free Chat** 是一个单页对话客户端（fork 自 [JiHuiYiYou/hippocrenes-model-chat](https://github.com/JiHuiYiYou/hippocrenes-model-chat)），只服务一个模型：`dsv4-flash`（DeepSeek-V4-Flash-0731-CRACK），在 `https://182.92.245.176:1920` 上。界面参照 DeepSeek.com：桌面上是常驻侧边栏（可以收起来），手机上是抽屉，答案流式吐字时右下角有闪烁光标，模型的思考过程单独放在一个可折叠面板里（定高视窗，思考内容一行行往上滚），与正文分开显示。
+**Free Chat** 是一个单页对话客户端（fork 自 [JiHuiYiYou/hippocrenes-model-chat](https://github.com/JiHuiYiYou/hippocrenes-model-chat)），只服务一个模型：`qwen4-35b`（Qwen4-35B-A3B 标准版，vLLM 跑在站长自己的 GPU 上），在 `https://182.92.245.176:1920` 上。2026-12-07 之前接的是 `dsv4-flash`（DeepSeek-V4-Flash）；网关仍把这个旧名字映射到 `qwen4-35b`，浏览器里缓存的旧页面照样能用。界面参照 DeepSeek.com：桌面上是常驻侧边栏（可以收起来），手机上是抽屉，答案流式吐字时右下角有闪烁光标，模型的思考过程单独放在一个可折叠面板里（定高视窗，思考内容一行行往上滚），与正文分开显示。
 
 没有模型选择器，也不做通用 API 配置。源站地址、模型 id、API key、采样参数全部写在 `src/config.ts` 里，那是唯一的真相源。界面上能调的是使用习惯：主题、字号、发送键、思考档位、工具开关、自定义指令，全部存在访客自己的浏览器里。界面文案目前是中文的。
 
@@ -32,7 +32,7 @@
 | 分类 | 能力 |
 |---|---|
 | 流式输出 | SSE 流式返回，带打字光标；分片攒到每秒十二次左右刷新，长答案也不卡；视窗贴着最新的一行走，用户往上一滑才松手 |
-| 思考过程 | `reasoning_content` 单独渲染成一个面板，与正文分开：定高视窗，思考内容在窗里一行行往上滚，顶部边界用渐隐柔化而不是硬切，并报出模型想了多少秒 |
+| 思考过程 | 模型的思考（`delta.reasoning`）单独渲染成一个面板，与正文分开：定高视窗，思考内容在窗里一行行往上滚，顶部边界用渐隐柔化而不是硬切，并报出模型想了多少秒 |
 | 截断提示 | 回答被截断时会明说：消息上带一条提示，把「撞了长度上限」「连接断了」「上游过滤」三种情况分开 |
 | 思考档位 | 关闭 / 无 / 低 / 高 / 极限五档，就选在输入框左下角那个 chip 里，作为 `reasoning_effort` 发送；默认是 `low` |
 | 上下文 | 每次请求把完整的多轮历史一起发回去 |
@@ -156,9 +156,9 @@ $env:API_KEY = "sk-your-key"; npm run tunnel
 | 放行的路由 | `POST /v1/chat/completions`、`GET /v1/models`、`GET /health`。其余路径一律 `403`。 |
 | 鉴权 | 每个请求都要带 `Authorization: Bearer <key>`。 |
 | 流式 | 强制要求。`stream: false` 会直接被 `400 stream_required` 挡掉。 |
-| 思考通道 | `delta.content`（正文）和 `delta.reasoning_content`（思考）是同一帧里两个彼此独立的字段。 |
+| 思考通道 | `delta.content`（正文）和 `delta.reasoning`（思考）是 SSE 帧里彼此独立的字段。vLLM 把思考字段叫 `reasoning`；客户端也认 DeepSeek 风格的 `reasoning_content`。 |
 | 结束标记 | `finish_reason: "stop"`；token 预算用尽时是 `"length"`。任何一帧里都没有 `usage` 字段。 |
-| 思考档位 | 接受 `off`、`none`、`low`、`high`、`max`。 |
+| 思考档位 | 接受 `off`、`none`、`low`、`high`、`max`。网关替 Qwen4 换算：`off` 和 `none` 关闭思考，`max` 换成模型的 `xhigh`。 |
 | 采样参数 | 支持 `system` 角色、`temperature`、`top_p`、`stop`。 |
 | 工具调用 | 支持，走的是 OpenAI 的标准形状：模型回 `delta.tool_calls`（参数分片下发）、`finish_reason: "tool_calls"`，也接受随后那条带结果的 `role: "tool"` 消息。实测出来的，不是猜的。 |
 
@@ -166,7 +166,7 @@ $env:API_KEY = "sk-your-key"; npm run tunnel
 
 ### token 预算
 
-`max_tokens` 是**共用**的预算 —— 上游把 `reasoning_content` 也算在里面。思考一长，正文能用的额度就被挤掉了；额度用尽时流以 `finish_reason: "length"` 结束，而且多半是**停在思考中间**，正文一个字都还没轮到。
+`max_tokens` 是**共用**的预算 —— 上游把思考也算在里面。思考一长，正文能用的额度就被挤掉了；额度用尽时流以 `finish_reason: "length"` 结束，而且多半是**停在思考中间**，正文一个字都还没轮到。
 
 实测这个上游：一个需要深度推理的任务在 `max_tokens: 4096` 下把 4096 全花在思考上，正文一个 token 都没产出。
 
@@ -235,8 +235,8 @@ npm run doc          # http://127.0.0.1:8788
 | `BASE_URL` | 写死在 `src/config.ts` | 源站地址，`https://182.92.245.176:1920`。 |
 | `PROXY_URL` | `VITE_PROXY_URL`，开发模式下兜底成 `http://127.0.0.1:8787` | 代理的公网地址，默认那套里指的是 Worker 的地址。填了就所有请求都走代理，留空就直接打源站。 |
 | `API_KEY` | `VITE_API_KEY` | Bearer 令牌。代理在服务端注入 key 时它可以是空的。 |
-| `MODEL` | 写死在 `src/config.ts` | `dsv4-flash`。 |
-| `TEMPERATURE`、`TOP_P`、`MAX_TOKENS`、`SYSTEM_PROMPT` | 写死在 `src/config.ts` | 采样参数，分别是 `0.7`、`1`、`131072` 和一个空的系统提示词。 |
+| `MODEL` | 写死在 `src/config.ts` | `qwen4-35b`。 |
+| `TEMPERATURE`、`TOP_P`、`MAX_TOKENS`、`SYSTEM_PROMPT` | 写死在 `src/config.ts` | 采样参数，分别是 `0.7`、`1`、`131072` 和一段系统提示词（说明模型身份 Qwen4-35B-A3B 和工具用法）。 |
 
 规则就一句话：**配了代理就走代理，没配浏览器就直接调源站。** 后一半只有在源站给了 CORS 头时才成立，而它没给。
 
