@@ -14,6 +14,8 @@
 import policy from './freechat-policy.json' with { type: 'json' }
 
 export const SYSTEM_PROMPT = policy.systemPrompt.join('\n')
+/** 旧版页面发的系统提示词：缓存着旧页面的访客还会发来，剥掉，不当自定义指令 */
+const LEGACY_PROMPTS = policy.legacySystemPrompts || []
 
 const enc = new TextEncoder()
 
@@ -179,7 +181,8 @@ export function enforceChatPolicy(input) {
     if (!m || typeof m !== 'object') continue
     if (m.role === 'system' || m.role === 'developer') {
       let text = textOf(m.content)
-      if (text.startsWith(SYSTEM_PROMPT)) text = text.slice(SYSTEM_PROMPT.length)
+      const known = [SYSTEM_PROMPT, ...LEGACY_PROMPTS].find((p) => text.startsWith(p))
+      if (known) text = text.slice(known.length)
       text = text.trim()
       if (text.startsWith(policy.customHeader.trim())) text = text.slice(policy.customHeader.trim().length).trim()
       if (text) custom.push(text)

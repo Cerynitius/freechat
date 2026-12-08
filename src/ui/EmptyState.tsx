@@ -55,7 +55,9 @@ function TerminalWelcome(): React.ReactElement {
         <div className="term-welcome__line term-dim">
           模型 {MODEL} · 记录只存在这个浏览器里
         </div>
-        <div className="term-welcome__line term-dim">cwd: ruixiuzhang.com/freechat</div>
+        <div className="term-welcome__line term-dim">
+          cwd: {window.location.host + window.location.pathname.replace(/\/$/, '')}
+        </div>
       </div>
       <div className="term-welcome__tips">
         <div className="term-dim">上手提示：</div>
