@@ -15,12 +15,12 @@ the tunnel. See [Deployment](#deployment).
 
 ## Why this exists
 
-The upstream API is `https://182.92.245.176:1920`. It speaks the OpenAI API and
+The upstream API is `https://<origin>:1920`. It speaks the OpenAI API and
 works fine from `curl`. It does not work from a browser, for two independent
 reasons:
 
 1. **It sends no CORS headers at all.** A page served from
-   `https://jihuiyiyou.github.io` asking for `https://182.92.245.176:1920` is a
+   `https://jihuiyiyou.github.io` asking for `https://<origin>:1920` is a
    cross-origin request. The browser lets the request go out, reads the
    response, and then throws it away because the response has no
    `Access-Control-Allow-Origin`. From JavaScript this is indistinguishable
@@ -47,7 +47,7 @@ that variable defaults to `http://127.0.0.1:8787`, which is where
 
 ## It cannot run on Cloudflare Workers
 
-The upstream is reached over TLS at a bare IP address, `182.92.245.176:1920`.
+The upstream is reached over TLS at a bare IP address, `<origin>:1920`.
 There is no domain name for it, and its certificate names only that IP. That
 combination is what rules the Workers deployment out. Measured, not assumed:
 
@@ -129,7 +129,7 @@ All platforms inject the same variables:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `UPSTREAM` | `https://182.92.245.176:1920` | Upstream base URL. Only `https` works; plain HTTP to that port gets nginx's `400 plain HTTP request was sent to HTTPS port`. |
+| `UPSTREAM` | `https://<origin>:1920` | Upstream base URL. Only `https` works; plain HTTP to that port gets nginx's `400 plain HTTP request was sent to HTTPS port`. |
 | `UPSTREAM_POINTER` | *(unset)* | URL of a publicly readable text file whose content is the current upstream address. When it is set, the proxy fetches that file at runtime and uses what it finds as the upstream. See [The upstream pointer](#the-upstream-pointer). It also marks this deployment as a front door: the tool routes are then forwarded to the tunnel instead of answered here. |
 | `API_KEY` | *(unset)* | Bearer token injected into upstream requests. **If set, it overrides whatever the client sent.** If unset, the client's `Authorization` header is passed through unchanged. |
 | `ALLOWED_ORIGINS` | *(empty)* | Comma-separated `Origin` allowlist. Empty means allow everything (`*`). When non-empty, only listed origins get an `Access-Control-Allow-Origin` header — for any other origin the header is simply omitted, and the browser does the blocking. |
@@ -354,7 +354,7 @@ Measured on a running tunnel:
 
 ### 7. Cloudflare Workers as a fixed entry point
 
-The Worker cannot run the proxy against `182.92.245.176:1920` — see
+The Worker cannot run the proxy against `<origin>:1920` — see
 [It cannot run on Cloudflare Workers](#it-cannot-run-on-cloudflare-workers).
 It can, however, sit in front of a tunnel and follow its address through
 `UPSTREAM_POINTER`, which is how the default setup uses it.
@@ -396,7 +396,7 @@ curl https://your-proxy.example/__ping
 ```json
 {
   "ok": true,
-  "upstream": "https://182.92.245.176:1920",
+  "upstream": "https://<origin>:1920",
   "hasKey": true,
   "reachable": true,
   "latencyMs": 123,
@@ -478,7 +478,7 @@ enforces the same list.
 **`502` from the proxy.** The proxy could not reach the upstream. The body
 carries the original error message. Check the upstream URL, remember that only
 `https` works on that port, and remember that the upstream's certificate is a
-valid Let's Encrypt IP certificate (SAN contains `IP:182.92.245.176`) — so
+valid Let's Encrypt IP certificate (SAN contains `IP:<origin>`) — so
 certificate validation should pass without any workaround.
 
 **Responses arrive all at once instead of streaming.** Something is buffering

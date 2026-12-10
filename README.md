@@ -16,7 +16,7 @@ A ready-to-use streaming chat client for `qwen4-35b`, with a collapsible reasoni
 <a id="intro"></a>
 ## Introduction
 
-**Free Chat** (forked from [JiHuiYiYou/hippocrenes-model-chat](https://github.com/JiHuiYiYou/hippocrenes-model-chat)) is a single-page chat client built for exactly one model: `qwen4-35b` (Qwen4-35B-A3B, the standard weights, served by vLLM on the site owner's own GPU) at `https://182.92.245.176:1920`. Until 2026-12-07 it was `dsv4-flash` (DeepSeek-V4-Flash); the gateway still maps that old name to `qwen4-35b`, so cached copies of the old page keep working. It is styled after DeepSeek.com: a persistent sidebar on the desktop that can be folded away, a drawer on the phone, a blinking caret while the answer streams in, and a collapsible panel that shows the model's thinking separately from the answer, in a fixed-height window that scrolls as the thinking grows.
+**Free Chat** (forked from [JiHuiYiYou/hippocrenes-model-chat](https://github.com/JiHuiYiYou/hippocrenes-model-chat)) is a single-page chat client built for exactly one model: `qwen4-35b` (Qwen4-35B-A3B, the standard weights, served by vLLM on the site owner's own GPU) at `https://<origin>:1920`. Until 2026-12-07 it was `dsv4-flash` (DeepSeek-V4-Flash); the gateway still maps that old name to `qwen4-35b`, so cached copies of the old page keep working. It is styled after DeepSeek.com: a persistent sidebar on the desktop that can be folded away, a drawer on the phone, a blinking caret while the answer streams in, and a collapsible panel that shows the model's thinking separately from the answer, in a fixed-height window that scrolls as the thinking grows.
 
 There is no model picker and no generic API configuration. The origin URL, the model id, the API key and the sampling parameters live in `src/config.ts`, which is the single source of truth. What the interface does let you adjust are habits: theme, font size, send key, reasoning effort, tools, and custom instructions, all stored in the visitor's own browser.
 
@@ -24,7 +24,7 @@ The upstream speaks the OpenAI chat-completions protocol over Server-Sent Events
 
 That upstream is reached over TLS at a bare IP address, and its certificate names only that IP. Every deployment constraint in this repository follows from that one fact: the proxy has to run somewhere with unrestricted network access, and Cloudflare Workers is not such a place. See [Why this proxy cannot run on Cloudflare Workers](#workers). A GitHub Actions runner is such a place, it is free for a public repository, and it needs nothing from you, so that is where the proxy ran by default until 2026-11-21.
 
-The published site, `https://ruixiuzhang.com/freechat`, talks to the origin's own nginx, which serves a `/freechat/` prefix for it. `/freechat/v1/chat/completions` only accepts an `Origin` of `https://ruixiuzhang.com`, `https://www.ruixiuzhang.com` or `https://cerynitius.github.io` (anything else gets `403`), lets each visitor IP run one generation at a time (a second one gets `429` with `Retry-After: 5`), adds the API key server side and hands the request to this repository's `proxy/`. There the request needs an `X-FC-Token` header, which the page gets by solving a proof-of-work challenge (`GET /freechat/tools/challenge`, then `POST /freechat/tools/token`; the token lasts 10 minutes and is tied to the visitor's IP), and the body is rewritten to Free Chat's fixed parameters in `proxy/freechat-policy.json`: model, system prompt, tool list and `max_tokens` ceiling. `/freechat/tools/` forwards to `proxy/` (search and fetch) and the document service, at most 2 tool calls in flight and 30 a minute per IP. The build's default `PROXY_URL` is `https://182.92.245.176:1920/freechat`.
+The published site, `https://ruixiuzhang.com/freechat`, talks to the origin's own nginx, which serves a `/freechat/` prefix for it. `/freechat/v1/chat/completions` only accepts an `Origin` of `https://ruixiuzhang.com`, `https://www.ruixiuzhang.com` or `https://cerynitius.github.io` (anything else gets `403`), lets each visitor IP run one generation at a time (a second one gets `429` with `Retry-After: 5`), adds the API key server side and hands the request to this repository's `proxy/`. There the request needs an `X-FC-Token` header, which the page gets by solving a proof-of-work challenge (`GET /freechat/tools/challenge`, then `POST /freechat/tools/token`; the token lasts 10 minutes and is tied to the visitor's IP), and the body is rewritten to Free Chat's fixed parameters in `proxy/freechat-policy.json`: model, system prompt, tool list and `max_tokens` ceiling. `/freechat/tools/` forwards to `proxy/` (search and fetch) and the document service, at most 2 tool calls in flight and 30 a minute per IP. The build's default `PROXY_URL` is `https://<origin>:1920/freechat`.
 
 Everything in this repository is static: the built output is plain HTML, CSS, and JavaScript that can be served from GitHub Pages or any static file server. There is no backend of its own, no database, and no account system.
 
@@ -152,7 +152,7 @@ See [Deployment](#deployment) for the full procedure.
 
 | Property | Value |
 |---|---|
-| Base URL | `https://182.92.245.176:1920` |
+| Base URL | `https://<origin>:1920` |
 | Scheme | HTTPS only. Plain HTTP to that port is rejected by nginx. |
 | Entry point | A bare IP address. There is no domain name for this upstream. |
 | Certificate | A valid Let's Encrypt IP certificate whose SAN contains the IP address and no DNS name, so browsers accept it without a warning and no certificate workaround is needed. |
@@ -235,7 +235,7 @@ There is no screen where the user picks a backend. The target is decided at buil
 
 | Constant | Source | Meaning |
 |---|---|---|
-| `BASE_URL` | Hardcoded in `src/config.ts` | The origin address. `https://182.92.245.176:1920`. |
+| `BASE_URL` | Hardcoded in `src/config.ts` | The origin address (see `src/config.ts` for the value). |
 | `PROXY_URL` | `VITE_PROXY_URL`, or `http://127.0.0.1:8787` in development | The proxy's public address — the Worker's address in the default setup. When it is set, every request goes through the proxy; when it is empty, the request goes straight to the origin. |
 | `API_KEY` | `VITE_API_KEY` | The bearer token. Empty when the proxy injects the key server-side. |
 | `MODEL` | Hardcoded in `src/config.ts` | `qwen4-35b`. |
@@ -247,7 +247,7 @@ The rule is one line long: **a configured proxy wins, otherwise the browser call
 
 This is the single most important thing to understand about the upstream, so it is worth spelling out in full.
 
-A page served from `https://jihuiyiyou.github.io` asking for `https://182.92.245.176:1920` is a cross-origin request. The browser applies the same-origin policy to the result: the request may go out, but JavaScript is only allowed to read the response if it carries a matching `Access-Control-Allow-Origin` header. The upstream carries no such header, and its preflight is answered by the authentication layer instead of by a CORS handler. Measured behaviour:
+A page served from `https://jihuiyiyou.github.io` asking for `https://<origin>:1920` is a cross-origin request. The browser applies the same-origin policy to the result: the request may go out, but JavaScript is only allowed to read the response if it carries a matching `Access-Control-Allow-Origin` header. The upstream carries no such header, and its preflight is answered by the authentication layer instead of by a CORS handler. Measured behaviour:
 
 ```
 OPTIONS /v1/chat/completions  ->  401 Unauthorized
@@ -285,7 +285,7 @@ That rules out the *proxy* on Workers. It does not rule out the *Worker* as a fr
 <a id="hosting"></a>
 ### Where the proxy runs
 
-The published site, `https://ruixiuzhang.com/freechat`, talks to the origin's own nginx, which serves a `/freechat/` prefix for it. `/freechat/v1/chat/completions` only accepts an `Origin` of `https://ruixiuzhang.com`, `https://www.ruixiuzhang.com` or `https://cerynitius.github.io` (anything else gets `403`), lets each visitor IP run one generation at a time (a second one gets `429` with `Retry-After: 5`), adds the API key server side and hands the request to this repository's `proxy/`. There the request needs an `X-FC-Token` header, which the page gets by solving a proof-of-work challenge (`GET /freechat/tools/challenge`, then `POST /freechat/tools/token`; the token lasts 10 minutes and is tied to the visitor's IP), and the body is rewritten to Free Chat's fixed parameters in `proxy/freechat-policy.json`: model, system prompt, tool list and `max_tokens` ceiling. `/freechat/tools/` forwards to `proxy/` (search and fetch) and the document service, at most 2 tool calls in flight and 30 a minute per IP. The build's default `PROXY_URL` is `https://182.92.245.176:1920/freechat`.
+The published site, `https://ruixiuzhang.com/freechat`, talks to the origin's own nginx, which serves a `/freechat/` prefix for it. `/freechat/v1/chat/completions` only accepts an `Origin` of `https://ruixiuzhang.com`, `https://www.ruixiuzhang.com` or `https://cerynitius.github.io` (anything else gets `403`), lets each visitor IP run one generation at a time (a second one gets `429` with `Retry-After: 5`), adds the API key server side and hands the request to this repository's `proxy/`. There the request needs an `X-FC-Token` header, which the page gets by solving a proof-of-work challenge (`GET /freechat/tools/challenge`, then `POST /freechat/tools/token`; the token lasts 10 minutes and is tied to the visitor's IP), and the body is rewritten to Free Chat's fixed parameters in `proxy/freechat-policy.json`: model, system prompt, tool list and `max_tokens` ceiling. `/freechat/tools/` forwards to `proxy/` (search and fetch) and the document service, at most 2 tool calls in flight and 30 a minute per IP. The build's default `PROXY_URL` is `https://<origin>:1920/freechat`.
 
 For your own copy there are three ways to host the proxy, in the order they are worth trying. The first one needs no account, no server of your own, and no money.
 
@@ -419,7 +419,7 @@ Two pitfalls will bite you if you skip them:
 Verify the result with a preflight:
 
 ```bash
-curl -i -X OPTIONS https://182.92.245.176:1920/v1/chat/completions \
+curl -i -X OPTIONS https://<origin>:1920/v1/chat/completions \
   -H "Origin: https://jihuiyiyou.github.io" \
   -H "Access-Control-Request-Method: POST" \
   -H "Access-Control-Request-Headers: authorization,content-type"
@@ -472,7 +472,7 @@ The repository ships with a workflow that builds and publishes automatically.
 
    | Where the proxy runs | What to put in `VITE_PROXY_URL` |
    |---|---|
-   | The origin's `/freechat/` entry (the published site) | Nothing: the build already defaults to `https://182.92.245.176:1920/freechat`. |
+   | The origin's `/freechat/` entry (the published site) | Nothing: the build already defaults to `https://<origin>:1920/freechat`. |
    | GitHub Actions | The address of the Cloudflare Worker in front of the tunnel. It never changes, so the site is built once and stays valid. |
    | Local proxy behind a Cloudflare quick tunnel | The `https://<random>.trycloudflare.com` address printed by `npm run tunnel`. The script writes it into the variable for you. |
    | Vercel | `https://<your-project>.vercel.app` |
