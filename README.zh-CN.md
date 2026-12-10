@@ -447,7 +447,7 @@ key 可以放在两个地方：
 <a id="deploy"></a>
 ### API Key
 
-在「设置与数据 → API」里申请一个自己的 API Key（每人一个，key 只显示给你、只存在你的浏览器里），然后用任何 OpenAI 兼容的客户端调用：
+在「设置与数据 → API Key」里申请一个自己的 API Key（每人一个，key 只显示给你、只存在你的浏览器里），然后用任何 OpenAI 兼容的客户端调用：
 
 ```bash
 curl https://freechat.truthailabs.com/v1/chat/completions \
@@ -457,6 +457,7 @@ curl https://freechat.truthailabs.com/v1/chat/completions \
 ```
 
 - 接口：`/v1/chat/completions`、`/v1/models`；模型固定为 `qwen4-35b`。
+- 在国内把 Base URL 换成 `https://fcapi.ruixiuzhang.com:1920/freechat/api/v1`，直连更快（境外连不上这个地址）。
 - 所有 API Key 合计同时最多 2 个请求，多出来的回 429。
 - 同一个网络 24 小时内最多申请 3 个 key。
 

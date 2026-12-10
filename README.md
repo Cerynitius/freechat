@@ -445,7 +445,7 @@ Whichever path you choose, rotate the key periodically. A key that has been sitt
 <a id="deploy"></a>
 ### API key
 
-Get your own API key under Settings → API (one per person; the key is shown only to you and kept only in your browser), then call it from any OpenAI-compatible client:
+Get your own API key under Settings → API Key (one per person; the key is shown only to you and kept only in your browser), then call it from any OpenAI-compatible client:
 
 ```bash
 curl https://freechat.truthailabs.com/v1/chat/completions \
@@ -455,6 +455,7 @@ curl https://freechat.truthailabs.com/v1/chat/completions \
 ```
 
 - Endpoints: `/v1/chat/completions`, `/v1/models`; the model is `qwen4-35b`.
+- From mainland China, use the base URL `https://fcapi.ruixiuzhang.com:1920/freechat/api/v1` instead; it connects directly and is faster (it is not reachable from outside China).
 - At most 2 requests in flight across all API keys together; more get 429.
 - At most 3 keys per network per 24 hours.
 
