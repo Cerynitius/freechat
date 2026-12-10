@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * API Key 管理：列出 / 吊销。改完文件后让运行中的代理重新读盘：
- *   systemctl kill -s HUP freechat-tools
+ *   chown freechat-tools: "$FC_KEYS_FILE" && systemctl kill -s HUP freechat-tools（以 root 跑完文件归属会变成 root）
  *
  * 用法（和服务用同一个 key 库与 pepper）：
  *   FC_KEYS_FILE=… FC_KEY_PEPPER_FILE=… node keys-admin.mjs list
