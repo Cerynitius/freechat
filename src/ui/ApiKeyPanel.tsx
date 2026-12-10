@@ -8,14 +8,12 @@ import { useApp } from '@/state/store'
 const STORE = 'freechat.apiKeys'
 const LEGACY_STORE = 'freechat.apiKey'
 const DEFAULT_BASE = 'https://freechat.truthailabs.com/v1'
-const DEFAULT_DIRECT = 'https://182.92.245.176:1920/freechat/api/v1'
 
 interface SavedKey {
   key: string
   id: string
   created: string
   base_url: string
-  direct_base_url: string | null
   model: string
 }
 
@@ -47,8 +45,7 @@ function saveKeys(list: SavedKey[]): void {
 }
 
 function apiBase(k: SavedKey): string {
-  // 查询 / 吊销走直连地址（国内更快）；没有就用公开地址
-  return k.direct_base_url || `${endpoint()}/api/v1`
+  return k.base_url || DEFAULT_BASE
 }
 
 function when(iso: string | null | undefined): string {
@@ -125,7 +122,6 @@ export function ApiKeyPanel(): React.ReactElement {
         id: body.id || body.key.slice(3, 15),
         created: body.created || new Date().toISOString(),
         base_url: body.base_url || DEFAULT_BASE,
-        direct_base_url: body.direct_base_url || null,
         model: body.model || 'qwen4-35b',
       }
       const list = [k, ...keys]
@@ -163,7 +159,6 @@ export function ApiKeyPanel(): React.ReactElement {
   }
 
   const base = keys[0]?.base_url || DEFAULT_BASE
-  const direct = keys.find((k) => k.direct_base_url)?.direct_base_url || DEFAULT_DIRECT
 
   return (
     <div className="apikey-panel">
@@ -249,16 +244,6 @@ export function ApiKeyPanel(): React.ReactElement {
             复制
           </button>
         </div>
-        {direct ? (
-          <div className="apikey-row">
-            <span className="apikey-label">国内直连</span>
-            <code className="apikey-val">{direct}</code>
-            <button type="button" className="btn btn-ghost settings-btn" onClick={() => copy(direct, '直连地址')}>
-              <Copy size={14} weight="bold" />
-              复制
-            </button>
-          </div>
-        ) : null}
         <div className="apikey-row">
           <span className="apikey-label">模型</span>
           <code className="apikey-val">qwen4-35b</code>

@@ -228,7 +228,7 @@ export async function relayApi(request, env, pool, visitorIp) {
       if (conn) conn.close()
       conn = null
       if (err instanceof Retryable && attempt === 0) continue
-      return jsonError(502, `cannot reach origin: ${err && err.message}`)
+      return jsonError(502, 'upstream unavailable, try again shortly')
     }
   }
 

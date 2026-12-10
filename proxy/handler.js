@@ -552,7 +552,6 @@ async function handleKeyIssue(request, config, store, cors, env) {
       key,
       id,
       created: new Date().toISOString(),
-      direct_base_url: String(env.FC_API_DIRECT_BASE || '').trim() || null,
       base_url: String(env.FC_API_BASE || '').trim() || null,
       model: policy.model,
       max_concurrent: store.maxConcurrent,

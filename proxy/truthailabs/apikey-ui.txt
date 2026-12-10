@@ -7,7 +7,6 @@
   'use strict'
   const ORIGIN = 'https://182.92.245.176:1920/freechat'
   const BASE = 'https://freechat.truthailabs.com/v1'
-  const DIRECT = 'https://182.92.245.176:1920/freechat/api/v1'
   const STORE = 'freechat.apiKeys'
 
   const zh = () => (document.documentElement.lang || '').toLowerCase().startsWith('zh')
@@ -34,7 +33,6 @@
     total: ['全站进行中', 'All keys in flight'],
     dead: ['已失效', 'Revoked'],
     usage: ['调用方式', 'How to call'],
-    direct: ['国内直连', 'Direct (China)'],
     model: ['模型', 'Model'],
     copied: ['已复制', 'Copied'],
     copyFail: ['复制失败，手动选中复制吧', 'Copy failed; select and copy it by hand'],
@@ -149,7 +147,7 @@
       await Promise.all(
         keys.map(async (k) => {
           try {
-            const r = await fetch(`${DIRECT}/key`, { headers: { Authorization: `Bearer ${k.key}` }, cache: 'no-store' })
+            const r = await fetch(`${BASE}/key`, { headers: { Authorization: `Bearer ${k.key}` }, cache: 'no-store' })
             if (r.status === 401) next[k.key] = { revoked: true }
             else if (r.ok) next[k.key] = await r.json()
           } catch {}
@@ -198,7 +196,7 @@
       }
       armed = null
       try {
-        const r = await fetch(`${DIRECT}/key/revoke`, { method: 'POST', headers: { Authorization: `Bearer ${k.key}` } })
+        const r = await fetch(`${BASE}/key/revoke`, { method: 'POST', headers: { Authorization: `Bearer ${k.key}` } })
         if (!r.ok && r.status !== 401) {
           say(`${t('failRevoke')} (${r.status})`, true)
           return
@@ -279,7 +277,6 @@
           null,
           el('h3', { class: 'settings-h' }, t('usage')),
           row('Base URL', BASE, true),
-          row(t('direct'), DIRECT, true),
           row(t('model'), 'qwen4-35b', false),
           el(
             'pre',
