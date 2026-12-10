@@ -31,7 +31,7 @@ export default {
       if (!env.POOL) return relayApi(request, env, makePool(connect, env.ORIGIN_IP), visitor, url.pathname.startsWith('/freechat/'))
       const headers = new Headers(request.headers)
       headers.set('X-FC-Visitor', visitor) // 总是由这里覆盖，调用方伪造不了
-      const stub = env.POOL.get(env.POOL.idFromName('freechat-origin') /* 改名会换一个新实例：旧实例在部署后不一定重启 */, { locationHint: 'wnam' })
+      const stub = env.POOL.get(env.POOL.idFromName(`freechat-origin:${env.DEPLOY_ID || ''}`) /* 每次部署换新实例：旧实例部署后不一定重启，会继续跑旧代码 */, { locationHint: 'wnam' })
       return stub.fetch(new Request(request, { headers }))
     }
     // 设置弹窗里补「API Key」分页的脚本（不改 lzw 的页面代码，只在 HTML 里加一个 <script>）
