@@ -8,7 +8,7 @@
  * 服务端没开这道闸（本地开发、自建代理）时，出题接口不存在，这里什么也不做，
  * 请求也不带令牌头 —— 不会多一次 CORS 预检要求。
  */
-import { endpoint } from './api'
+import { fetchEndpoint } from './api'
 
 const STORAGE_KEY = 'free-chat.token'
 /** 离过期不到这么久就当已经过期，免得发出去的路上正好过期 */
@@ -111,13 +111,13 @@ async function solve(c: Challenge, signal?: AbortSignal): Promise<number | null>
 }
 
 async function obtain(signal?: AbortSignal): Promise<string | null> {
-  const res = await fetch(`${endpoint()}/tools/challenge`, { cache: 'no-store', signal })
+  const res = await fetchEndpoint(`/tools/challenge`, { cache: 'no-store', signal })
   if (!res.ok) return null
   const c = (await res.json()) as Challenge
   if (c?.algorithm !== 'SHA-256' || typeof c.salt !== 'string') return null
   const number = await solve(c, signal)
   if (number === null) return null
-  const r = await fetch(`${endpoint()}/tools/token`, {
+  const r = await fetchEndpoint(`/tools/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ salt: c.salt, number, challenge: c.challenge, signature: c.signature }),

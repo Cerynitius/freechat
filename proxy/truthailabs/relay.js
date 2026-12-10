@@ -1,5 +1,8 @@
 /**
- * freechat.truthailabs.com 的 /v1/* → 源站 https://182.92.245.176:1920/freechat/api/v1/*（带 API Key 的接口）。
+ * freechat.truthailabs.com 上两条转发，都到源站 :1920（源站 IP 在 Worker secret ORIGIN_IP 里，不写进代码）：
+ *   /v1/*        → /freechat/api/v1/*（带 API Key 的接口，CORS 全开）
+ *   /freechat/*  → /freechat/*（网页聊天；ruixiuzhang.com/freechat 在境外连不上 fcapi.ruixiuzhang.com 时回退到这里，
+ *                  Origin 原样带过去，CORS 由源站 nginx 按来源白名单给）
  *
  * 为什么不用 fetch()：Workers 里 fetch 到 IP 会报 1003；源站用域名做 SNI 又会被阿里云重置（没备案）。
  * 所以按 IP 开 TLS socket，自己说 HTTP/1.1。
@@ -12,12 +15,12 @@
  * 访客 IP 放在 X-FC-Client-IP 里，配上共享密钥 X-FC-Relay（Worker secret RELAY_SECRET）源站才信，
  * 认证失败次数、限流都按真实访客 IP 算。调用方的 Authorization（fc-… key）原样带过去，Worker 不存任何 key。
  */
-export const ORIGIN_HOST = '182.92.245.176'
 export const ORIGIN_PORT = 1920
 const MAX_BODY = 32 * 1024 * 1024
 const IDLE_MS = 60_000
 const MAX_IDLE = 8
 const PASS_HEADERS = ['authorization', 'content-type', 'accept']
+const SITE_PASS_HEADERS = ['origin', 'content-type', 'accept', 'x-fc-token', 'access-control-request-method', 'access-control-request-headers']
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -78,7 +81,7 @@ class Conn {
 }
 
 /** 连接池。connect 是 cloudflare:sockets 的 connect（测试时换成 Node 的） */
-export function makePool(connect) {
+export function makePool(connect, host) {
   const idle = []
   return {
     async get() {
@@ -87,7 +90,7 @@ export function makePool(connect) {
         if (Date.now() - c.last < IDLE_MS) return { conn: c, reused: true }
         c.close()
       }
-      const socket = connect({ hostname: ORIGIN_HOST, port: ORIGIN_PORT }, { secureTransport: 'on', allowHalfOpen: false })
+      const socket = connect({ hostname: host, port: ORIGIN_PORT }, { secureTransport: 'on', allowHalfOpen: false })
       if (socket.opened) await socket.opened
       return { conn: new Conn(socket), reused: false }
     },
@@ -194,19 +197,20 @@ async function* bodyChunks(conn, mode, length, state) {
  * @param {{RELAY_SECRET?: string}} env
  * @param pool  makePool() 的结果
  */
-export async function relayApi(request, env, pool, visitorIp) {
-  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
-  if (request.method !== 'GET' && request.method !== 'POST') return jsonError(405, 'only GET and POST')
+export async function relayApi(request, env, pool, visitorIp, site = false) {
+  if (!env.ORIGIN_IP) return jsonError(500, 'relay not configured')
+  if (!site && request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
+  if (request.method !== 'GET' && request.method !== 'POST' && !(site && request.method === 'OPTIONS')) return jsonError(405, 'only GET and POST')
   const url = new URL(request.url)
-  const target = `/freechat/api${url.pathname}${url.search}`
+  const target = site ? `${url.pathname}${url.search}` : `/freechat/api${url.pathname}${url.search}`
 
   let body = new Uint8Array(0)
   if (request.method === 'POST') {
     body = new Uint8Array(await request.arrayBuffer())
     if (body.length > MAX_BODY) return jsonError(413, 'request body too large')
   }
-  const lines = [`${request.method} ${target} HTTP/1.1`, `Host: ${ORIGIN_HOST}:${ORIGIN_PORT}`]
-  for (const name of PASS_HEADERS) {
+  const lines = [`${request.method} ${target} HTTP/1.1`, `Host: ${env.ORIGIN_IP}:${ORIGIN_PORT}`]
+  for (const name of site ? SITE_PASS_HEADERS : PASS_HEADERS) {
     const v = request.headers.get(name)
     if (v && !/[\r\n]/.test(v)) lines.push(`${name}: ${v}`)
   }
@@ -232,7 +236,7 @@ export async function relayApi(request, env, pool, visitorIp) {
     }
   }
 
-  const headers = new Headers(CORS)
+  const headers = new Headers(site ? {} : CORS)
   let mode = 'close'
   let length = 0
   let keepAlive = true
@@ -248,11 +252,11 @@ export async function relayApi(request, env, pool, visitorIp) {
     }
     if (name === 'connection' && /close/i.test(value)) keepAlive = false
     if (['connection', 'content-length', 'transfer-encoding', 'keep-alive', 'server', 'date'].includes(name)) continue
-    if (name.startsWith('access-control-')) continue
+    if (!site && name.startsWith('access-control-')) continue
     headers.append(name, value)
   }
   if ((headers.get('content-type') || '').includes('text/event-stream')) headers.set('Cache-Control', 'no-cache, no-transform')
-  headers.set(
+  if (!site) headers.set(
     'Server-Timing',
     `origin-connect;dur=${tConnected};desc="${reused ? 'reused' : 'new'}", origin-ttfb;dur=${Date.now() - t0}`,
   )

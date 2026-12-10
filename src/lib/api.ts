@@ -1,4 +1,4 @@
-import { API_KEY, BASE_URL, PROXY_URL } from '@/config'
+import { API_KEY, BASE_URL, FALLBACK_PROXY_URL, PROXY_URL } from '@/config'
 import { currentToken, refreshToken } from './guard'
 
 export type ApiErrorKind = 'network' | 'http' | 'parse' | 'abort'
@@ -32,8 +32,36 @@ export class ApiError extends Error {
  * 配了代理地址就走代理（代理补 CORS 头），没配就直连源站 ——
  * 直连能不能成，取决于源站有没有开 CORS（默认没有，会被浏览器拦）。
  */
+const FALLBACK_STORE = 'freechat.endpoint'
+let useFallback = (() => {
+  try {
+    return Boolean(FALLBACK_PROXY_URL) && sessionStorage.getItem(FALLBACK_STORE) === 'fallback'
+  } catch {
+    return false
+  }
+})()
+
 export function endpoint(): string {
-  return (PROXY_URL || BASE_URL).replace(/\/+$/, '')
+  return (useFallback ? FALLBACK_PROXY_URL : PROXY_URL || BASE_URL).replace(/\/+$/, '')
+}
+
+/**
+ * 请求入口上的一个路径。首选入口在网络层连不上（fetch 抛 TypeError，不是 HTTP 错误、也不是用户取消）时，
+ * 切到回退入口（FALLBACK_PROXY_URL）再发一次；这个标签页之后都走回退入口。
+ */
+export async function fetchEndpoint(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${endpoint()}${path}`, init)
+  } catch (err) {
+    if (useFallback || !FALLBACK_PROXY_URL || init?.signal?.aborted || !(err instanceof TypeError)) throw err
+    useFallback = true
+    try {
+      sessionStorage.setItem(FALLBACK_STORE, 'fallback')
+    } catch {
+      /* 存不了就只对这次页面生效 */
+    }
+    return fetch(`${endpoint()}${path}`, init)
+  }
 }
 
 export function chatEndpoint(): string {
@@ -64,7 +92,7 @@ export function buildHeaders(): Record<string, string> {
  */
 export async function postChat(body: unknown, signal?: AbortSignal): Promise<Response> {
   const send = (): Promise<Response> =>
-    fetch(chatEndpoint(), { method: 'POST', headers: buildHeaders(), body: JSON.stringify(body), signal })
+    fetchEndpoint('/v1/chat/completions', { method: 'POST', headers: buildHeaders(), body: JSON.stringify(body), signal })
   const res = await send()
   if (res.status !== 401) return res
   const code = extractCode(await res.clone().text().catch(() => ''))

@@ -15,22 +15,23 @@ import APIKEY_UI from './apikey-ui.txt'
 export class OriginPool extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env)
-    this.pool = makePool(connect)
+    this.pool = makePool(connect, env.ORIGIN_IP)
   }
   async fetch(request) {
-    return relayApi(request, this.env, this.pool, request.headers.get('X-FC-Visitor') || '')
+    const site = new URL(request.url).pathname.startsWith('/freechat/')
+    return relayApi(request, this.env, this.pool, request.headers.get('X-FC-Visitor') || '', site)
   }
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
-    if (url.pathname === '/v1' || url.pathname.startsWith('/v1/')) {
+    if (url.pathname === '/v1' || url.pathname.startsWith('/v1/') || url.pathname.startsWith('/freechat/')) {
       const visitor = request.headers.get('CF-Connecting-IP') || ''
-      if (!env.POOL) return relayApi(request, env, makePool(connect), visitor)
+      if (!env.POOL) return relayApi(request, env, makePool(connect, env.ORIGIN_IP), visitor, url.pathname.startsWith('/freechat/'))
       const headers = new Headers(request.headers)
       headers.set('X-FC-Visitor', visitor) // 总是由这里覆盖，调用方伪造不了
-      const stub = env.POOL.get(env.POOL.idFromName('origin-pool'), { locationHint: 'wnam' })
+      const stub = env.POOL.get(env.POOL.idFromName('freechat-origin') /* 改名会换一个新实例：旧实例在部署后不一定重启 */, { locationHint: 'wnam' })
       return stub.fetch(new Request(request, { headers }))
     }
     // 设置弹窗里补「API Key」分页的脚本（不改 lzw 的页面代码，只在 HTML 里加一个 <script>）

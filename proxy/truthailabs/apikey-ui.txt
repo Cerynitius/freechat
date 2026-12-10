@@ -5,7 +5,7 @@
  */
 (() => {
   'use strict'
-  const ORIGIN = 'https://182.92.245.176:1920/freechat'
+  const ORIGIN = '/freechat' // 同域：Worker 转发到源站（源站地址不出现在页面里）
   const BASE = 'https://freechat.truthailabs.com/v1'
   const STORE = 'freechat.apiKeys'
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Copy, Eye, EyeSlash, Key, Trash } from '@phosphor-icons/react'
-import { endpoint } from '@/lib/api'
+import { fetchEndpoint } from '@/lib/api'
 import { currentToken, refreshToken } from '@/lib/guard'
 import { useApp } from '@/state/store'
 
@@ -107,7 +107,7 @@ export function ApiKeyPanel(): React.ReactElement {
     setBusy(true)
     try {
       const post = (token: string | undefined): Promise<Response> =>
-        fetch(`${endpoint()}/keys`, { method: 'POST', headers: token ? { 'X-FC-Token': token } : {}, cache: 'no-store' })
+        fetchEndpoint(`/keys`, { method: 'POST', headers: token ? { 'X-FC-Token': token } : {}, cache: 'no-store' })
       let res = await post(currentToken() || (await refreshToken()) || undefined)
       if (res.status === 401) res = await post((await refreshToken()) || undefined)
       const body = (await res.json().catch(() => null)) as

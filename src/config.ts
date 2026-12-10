@@ -9,8 +9,8 @@ import policy from '../proxy/freechat-policy.json'
  * 换模型/换服务 = 改这个文件，不是改设置面板。
  */
 
-/** 源站。只能 https —— 它的 1920 端口不接明文。 */
-export const BASE_URL = 'https://182.92.245.176:1920'
+/** 源站（国内直连入口，域名直接解析到源站）。只能 https —— 它的 1920 端口不接明文。 */
+export const BASE_URL = 'https://fcapi.ruixiuzhang.com:1920'
 
 /**
  * 代理地址（可选）。
@@ -26,7 +26,15 @@ export const BASE_URL = 'https://182.92.245.176:1920'
  * 那里补 CORS 头、在服务端带上 key、按来源 IP 限并发 1；/freechat/tools/* 是工具代理。
  * 构建时设了 VITE_PROXY_URL 就用那个。
  */
-const PUBLIC_PROXY_URL = 'https://182.92.245.176:1920/freechat'
+const PUBLIC_PROXY_URL = 'https://fcapi.ruixiuzhang.com:1920/freechat'
+
+/**
+ * 境外回退入口。fcapi.ruixiuzhang.com 没有 ICP 备案，境外用这个域名连源站会被阿里云重置连接；
+ * 首选入口在网络层连不上时改走这里：freechat.truthailabs.com 的 Cloudflare Worker 把同样的 /freechat/* 转发到源站。
+ * 自定义了 VITE_PROXY_URL 或本地开发时不回退。
+ */
+export const FALLBACK_PROXY_URL =
+  import.meta.env.VITE_PROXY_URL || import.meta.env.DEV ? '' : 'https://freechat.truthailabs.com/freechat'
 
 export const PROXY_URL = (
   import.meta.env.VITE_PROXY_URL ||

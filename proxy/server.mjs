@@ -32,6 +32,10 @@ const host = readArg('--host') || process.env.HOST || '127.0.0.1'
 const upstream = String(readArg('--upstream') || process.env.UPSTREAM || DEFAULT_UPSTREAM)
   .trim()
   .replace(/\/+$/, '')
+if (!upstream) {
+  console.error('需要上游地址：设置环境变量 UPSTREAM 或传 --upstream（例如 https://<源站>:1920）')
+  process.exit(1)
+}
 const apiKey = String(process.env.API_KEY || '').trim()
 const allowedOrigins = String(process.env.ALLOWED_ORIGINS || '').trim()
 

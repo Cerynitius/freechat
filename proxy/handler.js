@@ -13,8 +13,8 @@ import { TOOL_PATHS, handleToolRequest } from './tools.js'
 import { createGuard, enforceChatPolicy } from './guard.js'
 import policy from './freechat-policy.json' with { type: 'json' }
 
-/** 上游默认地址。只有这个 IP + 这个端口能通，http:// 会被 nginx 用 400 挡掉。 */
-export const DEFAULT_UPSTREAM = 'https://182.92.245.176:1920'
+/** 上游地址不写进代码：用环境变量 UPSTREAM（或 --upstream）给出，形如 https://<源站>:1920；http:// 会被 nginx 用 400 挡掉。 */
+export const DEFAULT_UPSTREAM = ''
 
 /**
  * 上游只放行这三条路径。代理保持同样的白名单 —— 不多不少，

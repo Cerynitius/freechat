@@ -4,7 +4,7 @@ compatibility_date = "2025-06-01"
 workers_dev = true
 
 [vars]
-UPSTREAM = "https://182.92.245.176:1920"
+UPSTREAM = "https://<源站>:1920"  # 部署时换成真实地址（或用 wrangler secret）
 # 上游地址从指针文件读（内容就是当前的隧道地址）。换隧道时只改那个文件，
 # Worker 30 秒内自己跟上 —— 不用重新部署。
 UPSTREAM_POINTER = "https://raw.githubusercontent.com/JiHuiYiYou/hippocrenes-model-chat/runtime/tunnel-url"

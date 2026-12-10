@@ -11,7 +11,7 @@
  * 跑在服务端的那些，浏览器自己抓不了：搜索引擎和站点都不给 CORS 头。
  */
 
-import { endpoint } from './api'
+import { fetchEndpoint } from './api'
 import { findAttachment, listAttachments, type Attachment } from './attachments'
 import type { WireToolCall } from '@/state/types'
 
@@ -47,7 +47,7 @@ interface Tool extends ToolDefinition {
 
 /** 调代理上的工具接口 */
 async function callProxy(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
-  const res = await fetch(`${endpoint()}${path}`, init)
+  const res = await fetchEndpoint(path, init)
   if (!res.ok) {
     throw new Error(`工具接口回了 HTTP ${res.status}`)
   }
