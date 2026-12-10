@@ -697,6 +697,8 @@ function sanitizeApiBody(input) {
   for (const k of ['max_tokens', 'max_completion_tokens']) {
     if (out[k] != null) out[k] = Math.max(1, Math.min(policy.maxTokens, Math.floor(Number(out[k]) || policy.maxTokens)))
   }
+  // 没写输出上限时也套上 Free Chat 的上限，不然后端会一直生成到上下文用完（模型上下文约 100 万 token）
+  if (out.max_tokens == null && out.max_completion_tokens == null) out.max_tokens = policy.maxTokens
   if (out.stream_options != null) {
     out.stream_options = { include_usage: Boolean(out.stream_options && out.stream_options.include_usage) }
   }
