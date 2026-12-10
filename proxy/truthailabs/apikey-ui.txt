@@ -15,8 +15,8 @@
     general: ['通用', 'General'],
     apply: ['申请', 'Get a key'],
     intro: [
-      '用自己的 API Key，在任何 OpenAI 兼容的客户端里调用 Free Chat 的模型。所有人的 API Key 合计同时最多 2 个请求，满了会返回 429，稍后再试；同一个网络 24 小时内最多申请 3 个。Key 只在这个浏览器里保存，服务器不存明文，丢了就吊销再申请一个。',
-      'Use your own API key to call the Free Chat model from any OpenAI-compatible client. All API keys together run at most 2 requests at a time (429 when full; try again shortly); one network can get up to 3 keys per 24 hours. The key is kept only in this browser and the server never stores it in plain text; if you lose it, revoke it and get a new one.',
+      '用自己的 API Key，在任何 OpenAI 兼容的客户端里调用 Free Chat 的模型。所有人的 API Key 合计同时最多 2 个请求，满了会返回 429，稍后再试；同一个网络每 3 小时最多申请 2 个。Key 只在这个浏览器里保存，服务器不存明文，丢了就吊销再申请一个。',
+      'Use your own API key to call the Free Chat model from any OpenAI-compatible client. All API keys together run at most 2 requests at a time (429 when full; try again shortly); one network can get up to 2 keys every 3 hours. The key is kept only in this browser and the server never stores it in plain text; if you lose it, revoke it and get a new one.',
     ],
     applyBtn: ['申请新的 API Key', 'Get a new API key'],
     applying: ['申请中…', 'Requesting…'],

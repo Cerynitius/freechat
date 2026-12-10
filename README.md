@@ -457,7 +457,7 @@ curl https://freechat.truthailabs.com/v1/chat/completions \
 - Endpoints: `/v1/chat/completions`, `/v1/models`; the model is `qwen4-35b`.
 - From mainland China, use the base URL `https://fcapi.ruixiuzhang.com:1920/freechat/api/v1` instead; it connects directly and is faster (it is not reachable from outside China).
 - At most 2 requests in flight across all API keys together; more get 429.
-- At most 3 keys per network per 24 hours.
+- At most 2 keys per network every 3 hours.
 
 ## Deployment
 

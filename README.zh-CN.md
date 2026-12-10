@@ -459,7 +459,7 @@ curl https://freechat.truthailabs.com/v1/chat/completions \
 - 接口：`/v1/chat/completions`、`/v1/models`；模型固定为 `qwen4-35b`。
 - 在国内把 Base URL 换成 `https://fcapi.ruixiuzhang.com:1920/freechat/api/v1`，直连更快（境外连不上这个地址）。
 - 所有 API Key 合计同时最多 2 个请求，多出来的回 429。
-- 同一个网络 24 小时内最多申请 3 个 key。
+- 同一个网络每 3 小时最多申请 2 个 key。
 
 ## 部署
 

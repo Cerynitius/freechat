@@ -7,7 +7,7 @@
  * - key = fc- + 192 位随机数，明文只在申请那一刻返回一次，服务端不留。
  * - 文件里只存 HMAC-SHA256(pepper, key)。pepper 不和 key 库放在一起（systemd credential），
  *   key 库文件单独泄露也拿不出、验不了任何 key。查找用定长摘要查表，不按字符逐个比。
- * - 申请：每个 IP 24 小时最多 perIpPerDay 个，全站 24 小时最多 globalPerDay 个。
+ * - 申请：每个 IP 每 perIpHours 小时最多 perIp 个，全站 24 小时最多 globalPerDay 个。
  * - 猜 key：每个 IP 10 分钟内认证失败到 maxFailures 次，之后的请求直接 429。
  * - 吊销：revoke(id)；被吊销的 key 立刻失效。
  */
@@ -25,7 +25,8 @@ export async function createKeyStore(file, opts = {}) {
   // 并发上限是所有 key 合计（owner 12-10：「不是每个 key 同时最多 2 个请求 是总共2」）
   const maxConcurrent = Math.max(1, Number(opts.maxConcurrent) || 2)
   let activeTotal = 0
-  const perIpPerDay = Math.max(1, Number(opts.perIpPerDay) || 3)
+  const perIp = Math.max(1, Number(opts.perIp) || 2)
+  const perIpHours = Math.max(0.1, Number(opts.perIpHours) || 3)
   const globalPerDay = Math.max(1, Number(opts.globalPerDay) || 500)
   const maxFailures = Math.max(1, Number(opts.maxFailures) || 30)
   const digest = (key) => createHmac('sha256', pepper).update(key).digest('hex')
@@ -55,13 +56,16 @@ export async function createKeyStore(file, opts = {}) {
   }
 
   function recent(ip) {
-    const since = Date.now() - DAY
+    const now = Date.now()
+    const since = now - DAY
+    const ipSince = now - perIpHours * 3_600_000
     let byIp = 0
     let all = 0
     for (const rec of Object.values(data.keys)) {
-      if (Date.parse(rec.created) < since) continue
+      const t = Date.parse(rec.created)
+      if (t < since) continue
       all++
-      if (rec.ip === ip) byIp++
+      if (rec.ip === ip && t >= ipSince) byIp++
     }
     return { byIp, all }
   }
@@ -83,8 +87,8 @@ export async function createKeyStore(file, opts = {}) {
       ip = String(ip || '')
       const { byIp, all } = recent(ip)
       if (all >= globalPerDay) return { error: 'global_limit', message: '今天发出的 API Key 已经到上限，明天再来' }
-      if (byIp >= perIpPerDay) {
-        return { error: 'ip_limit', message: `同一个网络 24 小时内最多申请 ${perIpPerDay} 个 API Key` }
+      if (byIp >= perIp) {
+        return { error: 'ip_limit', message: `同一个网络每 ${perIpHours} 小时最多申请 ${perIp} 个 API Key，稍后再来` }
       }
       let key, h
       do {

@@ -66,7 +66,8 @@ if (String(process.env.FC_KEYS_FILE || '').trim()) {
   env.FC_KEY_STORE = await createKeyStore(process.env.FC_KEYS_FILE.trim(), {
     pepper,
     maxConcurrent: process.env.FC_KEY_CONCURRENCY || 2,
-    perIpPerDay: process.env.FC_KEY_PER_IP_DAY || 3,
+    perIp: process.env.FC_KEY_PER_IP || 2,
+    perIpHours: process.env.FC_KEY_PER_IP_HOURS || 3,
     globalPerDay: process.env.FC_KEY_GLOBAL_DAY || 500,
   })
   process.on('SIGHUP', () => {

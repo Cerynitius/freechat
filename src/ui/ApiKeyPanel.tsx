@@ -163,7 +163,7 @@ export function ApiKeyPanel(): React.ReactElement {
       <section>
         <h3 className="settings-h">申请</h3>
         <p className="mb-3 text-[12px] leading-[1.6] text-muted">
-          {'用自己的 API Key，在任何 OpenAI 兼容的客户端里调用 Free Chat 的模型。所有人的 API Key 合计同时最多 2 个请求，满了会返回 429，稍后再试；同一个网络 24 小时内最多申请 3 个。Key 只在这个浏览器里保存，服务器不存明文，丢了就吊销再申请一个。'}
+          {'用自己的 API Key，在任何 OpenAI 兼容的客户端里调用 Free Chat 的模型。所有人的 API Key 合计同时最多 2 个请求，满了会返回 429，稍后再试；同一个网络每 3 小时最多申请 2 个。Key 只在这个浏览器里保存，服务器不存明文，丢了就吊销再申请一个。'}
         </p>
         <button type="button" className="btn btn-ghost settings-btn" disabled={busy} onClick={() => void apply()}>
           <Key size={14} weight="bold" />
