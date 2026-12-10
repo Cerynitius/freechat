@@ -3,12 +3,14 @@
  * 静态页面由 assets 直接提供；没命中的路径才进这里：
  *   /v1/*  → Free Chat 的 API，交给 OriginPool（Durable Object，放在美西，离 Cloudflare 到北京最快的出口近），
  *            它持有到源站的 TLS 长连接，连续的请求省掉每次约 0.4 秒的握手（见 relay.js）
- *   其它   → 单页应用，找不到的 HTML 请求退回 index.html（lzw 原来的逻辑）
+ *   其它   → 单页应用，找不到的 HTML 请求退回 index.html（lzw 原来的逻辑）；HTML 里加一个 <script>，
+ *            给设置弹窗补「API Key」分页（apikey-ui.txt，页面本身的代码不动）
  * RELAY_SECRET 是 Worker secret，和源站 nginx 的 X-FC-Relay 一致。
  */
 import { connect } from 'cloudflare:sockets'
 import { DurableObject } from 'cloudflare:workers'
 import { makePool, relayApi } from './relay.js'
+import APIKEY_UI from './apikey-ui.txt'
 
 export class OriginPool extends DurableObject {
   constructor(ctx, env) {
@@ -31,9 +33,20 @@ export default {
       const stub = env.POOL.get(env.POOL.idFromName('origin-pool'), { locationHint: 'wnam' })
       return stub.fetch(new Request(request, { headers }))
     }
-    const response = await env.ASSETS.fetch(request)
+    // 设置弹窗里补「API Key」分页的脚本（不改 lzw 的页面代码，只在 HTML 里加一个 <script>）
+    if (url.pathname === '/fc-apikey.js') {
+      return new Response(APIKEY_UI, {
+        headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+      })
+    }
+    let response = await env.ASSETS.fetch(request)
     if (response.status === 404 && (request.headers.get('Accept') || '').includes('text/html')) {
-      return env.ASSETS.fetch(new Request(new URL('/index.html', request.url), request))
+      response = await env.ASSETS.fetch(new Request(new URL('/', request.url), request))
+    }
+    if ((response.headers.get('Content-Type') || '').includes('text/html')) {
+      response = new HTMLRewriter()
+        .on('head', { element: (e) => e.append('<script src="/fc-apikey.js" defer></script>', { html: true }) })
+        .transform(response)
     }
     return response
   },

@@ -1,5 +1,5 @@
 /**
- * Free Chat 的 API Key：每人申请一个、互不相同；每个 key 同时最多 maxConcurrent 个请求在跑。
+ * Free Chat 的 API Key：每人申请一个、互不相同；所有 key 合计同时最多 maxConcurrent 个请求在跑。
  *
  * 只在 Node 部署里用（server.mjs 建好后放进 env.FC_KEY_STORE 交给 handler.js）。
  *
@@ -22,7 +22,9 @@ const FAIL_WINDOW = 600_000
 export async function createKeyStore(file, opts = {}) {
   const pepper = String(opts.pepper || '')
   if (pepper.length < 32) throw new Error('API key 库需要至少 32 字符的 pepper（FC_KEY_PEPPER_FILE）')
+  // 并发上限是所有 key 合计（owner 12-10：「不是每个 key 同时最多 2 个请求 是总共2」）
   const maxConcurrent = Math.max(1, Number(opts.maxConcurrent) || 2)
+  let activeTotal = 0
   const perIpPerDay = Math.max(1, Number(opts.perIpPerDay) || 3)
   const globalPerDay = Math.max(1, Number(opts.globalPerDay) || 500)
   const maxFailures = Math.max(1, Number(opts.maxFailures) || 30)
@@ -109,19 +111,23 @@ export async function createKeyStore(file, opts = {}) {
       }
       return { rec }
     },
-    /** 占一个并发名额；满了返回 null，否则返回只生效一次的 release() */
+    /** 占一个并发名额（所有 key 合计）；满了返回 null，否则返回只生效一次的 release() */
     acquire(id) {
-      const n = active.get(id) || 0
-      if (n >= maxConcurrent) return null
-      active.set(id, n + 1)
+      if (activeTotal >= maxConcurrent) return null
+      activeTotal++
+      active.set(id, (active.get(id) || 0) + 1)
       let done = false
       return () => {
         if (done) return
         done = true
+        activeTotal = Math.max(0, activeTotal - 1)
         const left = (active.get(id) || 1) - 1
         if (left <= 0) active.delete(id)
         else active.set(id, left)
       }
+    },
+    activeTotal() {
+      return activeTotal
     },
     activeCount(id) {
       return active.get(id) || 0

@@ -1,0 +1,342 @@
+/*
+ * Free Chat：给 freechat.truthailabs.com 现有页面的设置弹窗补一个「API Key」分页。
+ * 由 Worker 注入（<script src="/fc-apikey.js">），不改页面本身的代码。
+ * 申请要先过人机校验（和聊天同一套：/tools/challenge → /tools/token），key 只存在这个浏览器里。
+ */
+(() => {
+  'use strict'
+  const ORIGIN = 'https://182.92.245.176:1920/freechat'
+  const BASE = 'https://freechat.truthailabs.com/v1'
+  const DIRECT = 'https://182.92.245.176:1920/freechat/api/v1'
+  const STORE = 'freechat.apiKeys'
+
+  const zh = () => (document.documentElement.lang || '').toLowerCase().startsWith('zh')
+  const T = {
+    general: ['通用', 'General'],
+    apply: ['申请', 'Get a key'],
+    intro: [
+      '用自己的 API Key，在任何 OpenAI 兼容的客户端里调用 Free Chat 的模型。所有人的 API Key 合计同时最多 2 个请求，满了会返回 429，稍后再试；同一个网络 24 小时内最多申请 3 个。Key 只在这个浏览器里保存，服务器不存明文，丢了就吊销再申请一个。',
+      'Use your own API key to call the Free Chat model from any OpenAI-compatible client. All API keys together run at most 2 requests at a time (429 when full; try again shortly); one network can get up to 3 keys per 24 hours. The key is kept only in this browser and the server never stores it in plain text; if you lose it, revoke it and get a new one.',
+    ],
+    applyBtn: ['申请新的 API Key', 'Get a new API key'],
+    applying: ['申请中…', 'Requesting…'],
+    mine: ['我的 Key', 'My keys'],
+    none: ['这个浏览器里还没有 API Key。', 'No API keys in this browser yet.'],
+    copy: ['复制', 'Copy'],
+    show: ['显示', 'Show'],
+    hide: ['隐藏', 'Hide'],
+    revoke: ['吊销', 'Revoke'],
+    revokeArm: ['再点一次，确认吊销', 'Click again to revoke'],
+    created: ['申请于', 'Created'],
+    uses: ['调用 {n} 次', '{n} calls'],
+    last: ['最近', 'Last used'],
+    active: ['进行中', 'In flight'],
+    total: ['全站进行中', 'All keys in flight'],
+    dead: ['已失效', 'Revoked'],
+    usage: ['调用方式', 'How to call'],
+    direct: ['国内直连', 'Direct (China)'],
+    model: ['模型', 'Model'],
+    copied: ['已复制', 'Copied'],
+    copyFail: ['复制失败，手动选中复制吧', 'Copy failed; select and copy it by hand'],
+    got: ['已申请新的 API Key', 'New API key created'],
+    revoked: ['已吊销，这个 key 不能再用了', 'Revoked; this key no longer works'],
+    failNet: ['连不上服务器', 'Cannot reach the server'],
+    failApply: ['申请失败', 'Request failed'],
+    failRevoke: ['吊销失败', 'Revoke failed'],
+    verifying: ['人机校验中…', 'Checking you are human…'],
+  }
+  const t = (k, vars) => {
+    let s = T[k][zh() ? 0 : 1]
+    for (const [a, b] of Object.entries(vars || {})) s = s.replace(`{${a}}`, String(b))
+    return s
+  }
+
+  const css = `
+.fc-tabs{display:flex;gap:4px;padding:8px 20px 0;border-bottom:1px solid var(--color-line)}
+.fc-tab{position:relative;padding:6px 10px 9px;font-size:13px;color:var(--color-muted);background:none;border:0;cursor:pointer}
+.fc-tab:hover,.fc-tab.is-on{color:var(--color-ink)}
+.fc-tab.is-on::after{content:'';position:absolute;left:10px;right:10px;bottom:-1px;height:2px;background:var(--color-ink)}
+.dialog[data-fc-tab="api"]>.dialog__body{display:none}
+.dialog[data-fc-tab="general"]>.fc-api{display:none}
+.dialog[data-fc-tabs]>.dialog__head{border-bottom:0;padding-bottom:4px}
+.fc-api{overflow-y:auto;padding:4px 20px 20px}
+.fc-api>section{padding-top:16px}
+.fc-api>section+section{margin-top:16px;border-top:1px solid var(--color-line)}
+.fc-p{margin:0 0 12px;font-size:12px;line-height:1.6;color:var(--color-muted)}
+.fc-item{padding:9px 0}.fc-item+.fc-item{border-top:1px solid var(--color-line-soft)}
+.fc-line,.fc-row{display:flex;align-items:center;gap:6px}
+.fc-row{gap:10px;padding:7px 0}.fc-row+.fc-row{border-top:1px solid var(--color-line-soft)}
+.fc-label{flex:none;width:64px;color:var(--color-muted);font-size:12.5px}
+.fc-val{flex:1;min-width:0;overflow-wrap:anywhere;font-family:var(--font-mono);font-size:12px;color:var(--color-ink);user-select:all}
+.fc-meta{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px;font-size:12px;color:var(--color-muted)}
+.fc-bad{color:var(--color-red-ink)}
+.fc-pre{margin:10px 0 0;padding:10px 12px;border:1px solid var(--color-line);border-radius:var(--radius-md);background:var(--color-surface);font-family:var(--font-mono);font-size:11.5px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--color-ink)}
+.fc-msg{min-height:18px;margin-top:8px;font-size:12px;color:var(--color-muted)}.fc-msg.is-bad{color:var(--color-red-ink)}
+`
+
+  const el = (tag, attrs, ...kids) => {
+    const n = document.createElement(tag)
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === 'on') for (const [ev, fn] of Object.entries(v)) n.addEventListener(ev, fn)
+      else if (v != null) n.setAttribute(k, v)
+    }
+    for (const c of kids.flat()) if (c != null) n.append(c)
+    return n
+  }
+
+  const load = () => {
+    try {
+      const v = JSON.parse(localStorage.getItem(STORE) || '[]')
+      return Array.isArray(v) ? v.filter((k) => k && typeof k.key === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  const save = (list) => localStorage.setItem(STORE, JSON.stringify(list))
+  const when = (iso) => {
+    if (!iso) return '—'
+    const d = new Date(iso)
+    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString(zh() ? 'zh-CN' : 'en', { hour12: false })
+  }
+  const mask = (k) => `${k.slice(0, 7)}${'•'.repeat(12)}${k.slice(-4)}`
+
+  // 人机校验：找一个 n 使 SHA-256(salt + n) 等于 challenge，换 10 分钟令牌
+  async function powToken() {
+    const c = await (await fetch(`${ORIGIN}/tools/challenge`, { cache: 'no-store' })).json()
+    const target = c.challenge
+    const encd = new TextEncoder()
+    const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('')
+    for (let start = 0; start <= c.maxnumber; start += 2000) {
+      const end = Math.min(start + 2000, c.maxnumber + 1)
+      const jobs = []
+      for (let n = start; n < end; n++) jobs.push(crypto.subtle.digest('SHA-256', encd.encode(c.salt + n)))
+      const hs = await Promise.all(jobs)
+      for (let i = 0; i < hs.length; i++) {
+        if (hex(hs[i]) === target) {
+          const r = await fetch(`${ORIGIN}/tools/token`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ salt: c.salt, number: start + i, challenge: c.challenge, signature: c.signature }),
+          })
+          if (!r.ok) return null
+          return (await r.json()).token || null
+        }
+      }
+    }
+    return null
+  }
+
+  function panel() {
+    let keys = load()
+    let info = {}
+    let shown = null
+    let armed = null
+    let busy = false
+    const root = el('div', { class: 'fc-api', role: 'tabpanel' })
+    const msg = el('div', { class: 'fc-msg', 'aria-live': 'polite' })
+    const say = (text, bad) => {
+      msg.textContent = text
+      msg.className = bad ? 'fc-msg is-bad' : 'fc-msg'
+    }
+    const copy = (text) =>
+      navigator.clipboard.writeText(text).then(
+        () => say(t('copied')),
+        () => say(t('copyFail'), true),
+      )
+
+    async function refresh() {
+      const next = {}
+      await Promise.all(
+        keys.map(async (k) => {
+          try {
+            const r = await fetch(`${DIRECT}/key`, { headers: { Authorization: `Bearer ${k.key}` }, cache: 'no-store' })
+            if (r.status === 401) next[k.key] = { revoked: true }
+            else if (r.ok) next[k.key] = await r.json()
+          } catch {}
+        }),
+      )
+      info = next
+      render()
+    }
+
+    async function apply() {
+      busy = true
+      render()
+      say(t('verifying'))
+      try {
+        const token = await powToken()
+        const r = await fetch(`${ORIGIN}/keys`, { method: 'POST', headers: token ? { 'X-FC-Token': token } : {}, cache: 'no-store' })
+        const b = await r.json().catch(() => null)
+        if (!r.ok || !b || !b.key) {
+          say((b && b.error && b.error.message) || `${t('failApply')} (${r.status})`, true)
+          return
+        }
+        keys = [{ key: b.key, id: b.id, created: b.created || new Date().toISOString() }, ...keys]
+        save(keys)
+        shown = b.key
+        say(t('got'))
+        refresh()
+      } catch {
+        say(`${t('failApply')}: ${t('failNet')}`, true)
+      } finally {
+        busy = false
+        render()
+      }
+    }
+
+    async function revoke(k) {
+      if (armed !== k.key) {
+        armed = k.key
+        render()
+        setTimeout(() => {
+          if (armed === k.key) {
+            armed = null
+            render()
+          }
+        }, 4000)
+        return
+      }
+      armed = null
+      try {
+        const r = await fetch(`${DIRECT}/key/revoke`, { method: 'POST', headers: { Authorization: `Bearer ${k.key}` } })
+        if (!r.ok && r.status !== 401) {
+          say(`${t('failRevoke')} (${r.status})`, true)
+          return
+        }
+      } catch {
+        say(`${t('failRevoke')}: ${t('failNet')}`, true)
+        return
+      }
+      keys = keys.filter((x) => x.key !== k.key)
+      save(keys)
+      say(t('revoked'))
+      render()
+    }
+
+    function render() {
+      const btn = (label, onclick, cls) =>
+        el('button', { type: 'button', class: cls || 'btn btn-ghost settings-btn', on: { click: onclick } }, label)
+      const list = keys.length
+        ? el(
+            'ul',
+            { style: 'list-style:none;margin:0;padding:0' },
+            keys.map((k) => {
+              const i = info[k.key]
+              return el(
+                'li',
+                { class: 'fc-item' },
+                el(
+                  'div',
+                  { class: 'fc-line' },
+                  el('code', { class: 'fc-val' }, shown === k.key ? k.key : mask(k.key)),
+                  btn(shown === k.key ? t('hide') : t('show'), () => {
+                    shown = shown === k.key ? null : k.key
+                    render()
+                  }),
+                  btn(t('copy'), () => copy(k.key)),
+                  btn(
+                    armed === k.key ? t('revokeArm') : t('revoke'),
+                    () => revoke(k),
+                    armed === k.key
+                      ? 'btn settings-btn settings-btn--danger is-armed'
+                      : 'btn btn-ghost settings-btn settings-btn--danger',
+                  ),
+                ),
+                el(
+                  'div',
+                  { class: 'fc-meta' },
+                  el('span', null, `${t('created')} ${when(k.created)}`),
+                  i && i.revoked
+                    ? el('span', { class: 'fc-bad' }, t('dead'))
+                    : i
+                      ? [
+                          el('span', null, t('uses', { n: i.uses })),
+                          el('span', null, `${t('last')} ${when(i.last_used)}`),
+                          el('span', null, `${t('active')} ${i.active_requests}`),
+                          el('span', null, `${t('total')} ${i.active_total || 0} / ${i.max_concurrent}`),
+                        ]
+                      : null,
+                ),
+              )
+            }),
+          )
+        : el('p', { class: 'fc-p' }, t('none'))
+      const row = (label, value, copyable) =>
+        el(
+          'div',
+          { class: 'fc-row' },
+          el('span', { class: 'fc-label' }, label),
+          el('code', { class: 'fc-val' }, value),
+          copyable ? btn(t('copy'), () => copy(value)) : null,
+        )
+      const applyBtn = btn(busy ? t('applying') : t('applyBtn'), () => !busy && apply())
+      if (busy) applyBtn.setAttribute('disabled', '')
+      root.replaceChildren(
+        el('section', null, el('h3', { class: 'settings-h' }, t('apply')), el('p', { class: 'fc-p' }, t('intro')), applyBtn, msg),
+        el('section', null, el('h3', { class: 'settings-h' }, t('mine')), list),
+        el(
+          'section',
+          null,
+          el('h3', { class: 'settings-h' }, t('usage')),
+          row('Base URL', BASE, true),
+          row(t('direct'), DIRECT, true),
+          row(t('model'), 'qwen4-35b', false),
+          el(
+            'pre',
+            { class: 'fc-pre' },
+            `curl ${BASE}/chat/completions \\\n  -H "Authorization: Bearer fc-…" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"qwen4-35b","messages":[{"role":"user","content":"${zh() ? '你好' : 'Hello'}"}]}'`,
+          ),
+        ),
+      )
+    }
+    render()
+    refresh()
+    return root
+  }
+
+  // 找到设置弹窗（.dialog 里 .dialog__body 有 .settings-h 的那个），补上分页
+  function enhance(dialog) {
+    if (dialog.hasAttribute('data-fc-tabs')) return
+    const head = dialog.querySelector(':scope > .dialog__head')
+    if (!head) return
+    dialog.setAttribute('data-fc-tabs', '')
+    dialog.setAttribute('data-fc-tab', 'general')
+    const api = panel()
+    const tabs = el('div', { class: 'fc-tabs', role: 'tablist' })
+    const mk = (id, label) =>
+      el(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          class: id === 'general' ? 'fc-tab is-on' : 'fc-tab',
+          'aria-selected': String(id === 'general'),
+          'data-id': id,
+          on: {
+            click: () => {
+              dialog.setAttribute('data-fc-tab', id)
+              for (const b of tabs.children) {
+                const on = b.getAttribute('data-id') === id
+                b.className = on ? 'fc-tab is-on' : 'fc-tab'
+                b.setAttribute('aria-selected', String(on))
+              }
+            },
+          },
+        },
+        label,
+      )
+    tabs.append(mk('general', t('general')), mk('api', 'API Key'))
+    head.after(tabs)
+    dialog.append(api)
+  }
+
+  function scan() {
+    for (const d of document.querySelectorAll('.dialog[role="dialog"]')) {
+      if (d.querySelector(':scope > .dialog__body .settings-h')) enhance(d)
+    }
+  }
+
+  document.head.append(el('style', null, css))
+  new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true })
+  scan()
+})()

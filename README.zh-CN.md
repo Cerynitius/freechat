@@ -457,7 +457,7 @@ curl https://freechat.truthailabs.com/v1/chat/completions \
 ```
 
 - 接口：`/v1/chat/completions`、`/v1/models`；模型固定为 `qwen4-35b`。
-- 同一个 key 同时最多 2 个请求，多出来的回 429。
+- 所有 API Key 合计同时最多 2 个请求，多出来的回 429。
 - 同一个网络 24 小时内最多申请 3 个 key。
 
 ## 部署

@@ -455,7 +455,7 @@ curl https://freechat.truthailabs.com/v1/chat/completions \
 ```
 
 - Endpoints: `/v1/chat/completions`, `/v1/models`; the model is `qwen4-35b`.
-- At most 2 requests in flight per key; more get 429.
+- At most 2 requests in flight across all API keys together; more get 429.
 - At most 3 keys per network per 24 hours.
 
 ## Deployment

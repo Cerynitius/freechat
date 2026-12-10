@@ -520,7 +520,7 @@ export async function handleRequest(request, env) {
 export default { fetch: handleRequest }
 
 // ---------------------------------------------------------------------------
-// API Key：页面上申请（要先过人机校验），之后带 key 调 /api/v1/*，每个 key 同时最多 maxConcurrent 个请求。
+// API Key：页面上申请（要先过人机校验），之后带 key 调 /api/v1/*，所有 key 合计同时最多 maxConcurrent 个请求。
 // 上游的服务端 key 由 nginx 放在 X-FC-Upstream-Key 里给过来，不经过调用方。
 
 const API_CORS = new Headers({
@@ -589,6 +589,7 @@ async function handleKeyedApi(request, path, url, config, store, upstream) {
         uses: rec.uses || 0,
         last_used: rec.lastUsed || null,
         active_requests: store.activeCount(rec.id),
+        active_total: store.activeTotal(),
         max_concurrent: store.maxConcurrent,
       },
       API_CORS,
@@ -625,7 +626,7 @@ async function handleKeyedApi(request, path, url, config, store, upstream) {
   const release = store.acquire(rec.id)
   if (release) store.touch(rec)
   if (!release) {
-    const r = fail(429, 'rate_limit_error', `这个 key 同时最多 ${store.maxConcurrent} 个请求，等前面的跑完再发`, { code: 'concurrency_limit' })
+    const r = fail(429, 'rate_limit_error', `API 所有 key 合计同时最多 ${store.maxConcurrent} 个请求，现在满了，稍后再试`, { code: 'concurrency_limit' })
     r.headers.set('Retry-After', '5')
     return r
   }

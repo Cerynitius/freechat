@@ -1,0 +1,18 @@
+# 通过 Cloudflare API 部署 freechat.truthailabs.com 的 Worker（没有装 wrangler 时用）。
+# 资源配置（run_worker_first）只能随一次资源上传会话的 jwt 一起改：先 assets-upload-session 拿 jwt 存到 $CF_DIR/assets.jwt。
+#!/bin/bash
+# usage: deploy.sh SECRET [placement-json]
+D=${CF_DIR:?dir with token, assets.jwt}; T=$(cat $D/token); A=4c073cd42000b12a4d61bb679c0043d4; API=https://api.cloudflare.com/client/v4/accounts/$A/workers
+umask 077
+python3 - "$1" "${2:-}" > $D/meta.json <<'PY'
+import json,sys
+m={"main_module":"worker.js","compatibility_date":"2026-11-01",
+ "assets":{"jwt":open("${CF_DIR:?dir with token, assets.jwt}/assets.jwt").read().strip(),"config":{"html_handling":"auto-trailing-slash","not_found_handling":"none","run_worker_first":["/","/index.html","/v1/*","/fc-apikey.js"]}},
+ "bindings":[{"type":"assets","name":"ASSETS"},{"type":"secret_text","name":"RELAY_SECRET","text":sys.argv[1]}]}
+m["bindings"].append({"type":"durable_object_namespace","name":"POOL","class_name":"OriginPool"})
+if sys.argv[2]: m.update(json.loads(sys.argv[2]))
+print(json.dumps(m))
+PY
+cd /home/zrx/src/freechat/proxy/truthailabs
+curl -s -m 60 -X PUT -H "Authorization: Bearer $T" "$API/scripts/freechat" -F "metadata=@$D/meta.json;type=application/json" -F "worker.js=@worker.js;type=application/javascript+module;filename=worker.js" -F "relay.js=@relay.js;type=application/javascript+module;filename=relay.js" -F "apikey-ui.txt=@apikey-ui.txt;type=text/plain;filename=apikey-ui.txt" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("deploy",d["success"],d.get("errors"),(d.get("result") or {}).get("placement_mode"),(d.get("result") or {}).get("placement"))'
+rm -f $D/meta.json

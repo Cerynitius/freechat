@@ -23,6 +23,7 @@ interface KeyInfo {
   uses: number
   last_used: string | null
   active_requests: number
+  active_total?: number
   max_concurrent: number
   revoked?: boolean
 }
@@ -62,7 +63,7 @@ function mask(key: string): string {
 
 /**
  * 设置 → API Key：申请、查看用量、复制、吊销。
- * 每人可以有自己的 key（服务端只存 HMAC 摘要），同一个 key 同时最多 2 个请求。
+ * 每人可以有自己的 key（服务端只存 HMAC 摘要），所有 key 合计同时最多 2 个请求。
  */
 export function ApiKeyPanel(): React.ReactElement {
   const pushToast = useApp((s) => s.pushToast)
@@ -169,7 +170,7 @@ export function ApiKeyPanel(): React.ReactElement {
       <section>
         <h3 className="settings-h">申请</h3>
         <p className="mb-3 text-[12px] leading-[1.6] text-muted">
-          {'用自己的 API Key，在任何 OpenAI 兼容的客户端里调用 Free Chat 的模型。每个 key 同时最多 2 个请求；同一个网络 24 小时内最多申请 3 个。Key 只在这个浏览器里保存，服务器不存明文，丢了就吊销再申请一个。'}
+          {'用自己的 API Key，在任何 OpenAI 兼容的客户端里调用 Free Chat 的模型。所有人的 API Key 合计同时最多 2 个请求，满了会返回 429，稍后再试；同一个网络 24 小时内最多申请 3 个。Key 只在这个浏览器里保存，服务器不存明文，丢了就吊销再申请一个。'}
         </p>
         <button type="button" className="btn btn-ghost settings-btn" disabled={busy} onClick={() => void apply()}>
           <Key size={14} weight="bold" />
@@ -224,8 +225,9 @@ export function ApiKeyPanel(): React.ReactElement {
                       <>
                         <span>调用 {i.uses} 次</span>
                         <span>最近 {when(i.last_used)}</span>
+                        <span>进行中 {i.active_requests}</span>
                         <span>
-                          进行中 {i.active_requests} / {i.max_concurrent}
+                          全站进行中 {i.active_total ?? 0} / {i.max_concurrent}
                         </span>
                       </>
                     ) : null}
