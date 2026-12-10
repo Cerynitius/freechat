@@ -11,6 +11,7 @@
 
 import { TOOL_PATHS, handleToolRequest } from './tools.js'
 import { createGuard, enforceChatPolicy } from './guard.js'
+import policy from './freechat-policy.json' with { type: 'json' }
 
 /** 上游默认地址。只有这个 IP + 这个端口能通，http:// 会被 nginx 用 400 挡掉。 */
 export const DEFAULT_UPSTREAM = 'https://182.92.245.176:1920'
@@ -417,6 +418,15 @@ export async function handleRequest(request, env) {
       : jsonResponse(400, { error: { type: 'auth_error', code: result.code, message: '人机校验没通过' } }, cors)
   }
 
+  // API Key（只在 Node 部署里有：server.mjs 把 key 库放进 env.FC_KEY_STORE）
+  const keyStore = env && env.FC_KEY_STORE
+  if (keyStore && path === '/keys') {
+    return handleKeyIssue(request, config, keyStore, cors, env)
+  }
+  if (keyStore && path.startsWith('/api/v1/')) {
+    return handleKeyedApi(request, path, url, config, keyStore, upstream)
+  }
+
   // 工具请求有两种走法：
   //
   //   前门模式（UPSTREAM_POINTER 有值 = 这个部署是固定入口，前面还有隧道）
@@ -508,3 +518,138 @@ export async function handleRequest(request, env) {
 }
 
 export default { fetch: handleRequest }
+
+// ---------------------------------------------------------------------------
+// API Key：页面上申请（要先过人机校验），之后带 key 调 /api/v1/*，每个 key 同时最多 maxConcurrent 个请求。
+// 上游的服务端 key 由 nginx 放在 X-FC-Upstream-Key 里给过来，不经过调用方。
+
+const API_CORS = new Headers({
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept',
+  'Access-Control-Expose-Headers': 'Retry-After',
+  'Access-Control-Max-Age': '86400',
+})
+
+async function handleKeyIssue(request, config, store, cors, env) {
+  if (request.method !== 'POST') {
+    return jsonResponse(405, { error: { type: 'invalid_request', message: '只接受 POST' } }, cors)
+  }
+  if (config.requireToken) {
+    const code = await getGuard(config).check(request.headers.get('X-FC-Token'), clientIp(request, config))
+    if (code) {
+      return jsonResponse(401, { error: { type: 'auth_error', code, message: '需要先通过人机校验（刷新页面会自动重做）' } }, cors)
+    }
+  }
+  const issued = await store.issue(clientIp(request, config))
+  if (issued.error) {
+    return jsonResponse(429, { error: { type: 'rate_limit_error', code: issued.error, message: issued.message } }, cors)
+  }
+  const { key } = issued
+  const res = jsonResponse(
+    200,
+    {
+      key,
+      base_url: String(env.FC_API_BASE || '').trim() || null,
+      model: policy.model,
+      max_concurrent: store.maxConcurrent,
+    },
+    cors,
+  )
+  res.headers.set('Cache-Control', 'no-store')
+  return res
+}
+
+async function handleKeyedApi(request, path, url, config, store, upstream) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: API_CORS })
+  const fail = (status, type, message, extra) => {
+    const r = jsonResponse(status, { error: { type, message, ...(extra || {}) } }, API_CORS)
+    return r
+  }
+  const auth = store.authenticate(request.headers.get('Authorization'), clientIp(request, config))
+  if (auth.error === 'too_many_failures') {
+    const r = fail(429, 'rate_limit_error', '认证失败次数太多，10 分钟后再试', { code: 'too_many_failures' })
+    r.headers.set('Retry-After', '600')
+    return r
+  }
+  if (auth.error) return fail(401, 'authentication_error', 'API key 无效：请求头要带 Authorization: Bearer fc-…（在 Free Chat 设置里申请）')
+  const rec = auth.rec
+
+  if (path === '/api/v1/models') {
+    if (request.method !== 'GET') return fail(405, 'invalid_request', '只接受 GET')
+    return jsonResponse(200, { object: 'list', data: [{ id: policy.model, object: 'model', owned_by: 'freechat' }] }, API_CORS)
+  }
+  if (path !== '/api/v1/chat/completions') return fail(404, 'not_found', `${url.pathname} 不存在；可用的是 /v1/chat/completions 和 /v1/models`)
+  if (request.method !== 'POST') return fail(405, 'invalid_request', '只接受 POST')
+
+  const raw = await request.text()
+  if (raw.length > MAX_CHAT_BODY) return fail(413, 'invalid_request', '请求体太大')
+  let body
+  try {
+    body = JSON.parse(raw)
+  } catch {
+    return fail(400, 'invalid_request', '请求体不是合法的 JSON')
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.messages)) {
+    return fail(400, 'invalid_request', '缺少 messages 数组')
+  }
+  // 模型固定；输出上限和 Free Chat 一样；n、logprobs 这类多份输出不给
+  body.model = policy.model
+  for (const k of ['max_tokens', 'max_completion_tokens']) {
+    if (body[k] != null) body[k] = Math.max(1, Math.min(policy.maxTokens, Math.floor(Number(body[k]) || policy.maxTokens)))
+  }
+  delete body.n
+  delete body.best_of
+
+  const release = store.acquire(rec.id)
+  if (release) store.touch(rec)
+  if (!release) {
+    const r = fail(429, 'rate_limit_error', `这个 key 同时最多 ${store.maxConcurrent} 个请求，等前面的跑完再发`, { code: 'concurrency_limit' })
+    r.headers.set('Retry-After', '5')
+    return r
+  }
+  if (request.signal) request.signal.addEventListener('abort', release, { once: true })
+
+  const headers = new Headers({ 'Content-Type': 'application/json', 'Accept-Encoding': 'identity' })
+  const accept = request.headers.get('Accept')
+  if (accept) headers.set('Accept', accept)
+  const upstreamKey = request.headers.get('X-FC-Upstream-Key') || (config.apiKey ? `Bearer ${config.apiKey}` : '')
+  if (upstreamKey) headers.set('Authorization', upstreamKey)
+  if (config.trustProxy) {
+    const ip = clientIp(request, config)
+    if (ip) headers.set('X-Real-IP', ip)
+  }
+  let res
+  try {
+    res = await fetchUpstream(`${upstream}/v1/chat/completions`, { method: 'POST', headers, body: JSON.stringify(body), signal: request.signal }, request)
+  } catch (err) {
+    release()
+    return fail(502, 'upstream_unreachable', describeError(err))
+  }
+  const out = buildUpstreamResponse(res, API_CORS)
+  if (!out.body) {
+    release()
+    return out
+  }
+  // 流跑完、出错或调用方断开，都把并发名额还回去
+  const reader = out.body.getReader()
+  const stream = new ReadableStream({
+    async pull(ctl) {
+      try {
+        const { done, value } = await reader.read()
+        if (done) {
+          release()
+          ctl.close()
+        } else ctl.enqueue(value)
+      } catch (err) {
+        release()
+        ctl.error(err)
+      }
+    },
+    cancel(reason) {
+      release()
+      return reader.cancel(reason)
+    },
+  })
+  return new Response(stream, { status: out.status, statusText: out.statusText, headers: out.headers })
+}

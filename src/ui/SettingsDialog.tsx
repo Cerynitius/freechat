@@ -7,6 +7,7 @@ import { requestPersist, storageInfo, type StorageInfo } from '@/lib/db'
 import { backupFileName, download, formatBytes, makeBackup, parseBackup } from '@/lib/export'
 import { clearDrafts } from '@/lib/storage'
 import type { FontSize, SendKey, ThemeMode, UiStyle } from '@/state/types'
+import { ApiKeySection } from './ApiKeySection'
 import { SHORTCUTS, modKey } from './shortcuts'
 
 /** 自定义指令的长度上限 —— 它每一轮都会发给模型，太长就是在烧上下文 */
@@ -333,6 +334,8 @@ export function SettingsDialog(): React.ReactElement | null {
               </button>
             </div>
           </section>
+
+          <ApiKeySection />
 
           <section>
             <h3 className="settings-h">快捷键</h3>

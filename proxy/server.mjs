@@ -11,8 +11,10 @@
  *   node server.mjs --port 9000 --upstream https://example.com
  */
 import { createServer } from 'node:http'
+import { readFileSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import { DEFAULT_UPSTREAM, handleRequest } from './handler.js'
+import { createKeyStore } from './keystore.mjs'
 
 const argv = process.argv.slice(2)
 
@@ -50,6 +52,26 @@ const env = {
   FC_TOKEN_SECRET: process.env.FC_TOKEN_SECRET,
   FC_POW_MAX: process.env.FC_POW_MAX,
   FC_TOKEN_TTL_SEC: process.env.FC_TOKEN_TTL_SEC,
+  // API Key（FC_KEYS_FILE 有值才开）：每人一个 key，单 key 并发上限 FC_KEY_CONCURRENCY
+  FC_API_BASE: process.env.FC_API_BASE,
+}
+if (String(process.env.FC_KEYS_FILE || '').trim()) {
+  // pepper 从单独的文件读（systemd LoadCredential），不放进环境变量、不和 key 库放一起
+  const pepperFile = String(process.env.FC_KEY_PEPPER_FILE || '').trim()
+  const pepper = pepperFile ? readFileSync(pepperFile, 'utf8').trim() : ''
+  env.FC_KEY_STORE = await createKeyStore(process.env.FC_KEYS_FILE.trim(), {
+    pepper,
+    maxConcurrent: process.env.FC_KEY_CONCURRENCY || 2,
+    perIpPerDay: process.env.FC_KEY_PER_IP_DAY || 3,
+    globalPerDay: process.env.FC_KEY_GLOBAL_DAY || 500,
+  })
+  process.on('SIGHUP', () => {
+    env.FC_KEY_STORE.reload().then(
+      () => console.log(`[proxy] API key 库已重新读盘（${env.FC_KEY_STORE.count()} 个）`),
+      (err) => console.error('[proxy] API key 库重新读盘失败，继续用内存里的：', err),
+    )
+  })
+  console.log(`[proxy] API key 库：已有 ${env.FC_KEY_STORE.count()} 个，单 key 并发 ${env.FC_KEY_STORE.maxConcurrent}`)
 }
 
 /**
