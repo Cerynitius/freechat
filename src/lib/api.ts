@@ -32,31 +32,37 @@ export class ApiError extends Error {
  * 配了代理地址就走代理（代理补 CORS 头），没配就直连源站 ——
  * 直连能不能成，取决于源站有没有开 CORS（默认没有，会被浏览器拦）。
  */
-const FALLBACK_STORE = 'freechat.endpoint'
-let useFallback = (() => {
+const FALLBACK_STORE = 'freechat.endpoint.fallback'
+/** 切到回退入口后维持多久（毫秒）；过了再试首选入口 —— 一次网络抖动不该让这个标签页一直走慢的那条路 */
+const FALLBACK_HOLD_MS = 10 * 60 * 1000
+let fallbackSince = (() => {
   try {
-    return Boolean(FALLBACK_PROXY_URL) && sessionStorage.getItem(FALLBACK_STORE) === 'fallback'
+    return Number(sessionStorage.getItem(FALLBACK_STORE)) || 0
   } catch {
-    return false
+    return 0
   }
 })()
 
+function usingFallback(): boolean {
+  return Boolean(FALLBACK_PROXY_URL) && fallbackSince > 0 && Date.now() - fallbackSince < FALLBACK_HOLD_MS
+}
+
 export function endpoint(): string {
-  return (useFallback ? FALLBACK_PROXY_URL : PROXY_URL || BASE_URL).replace(/\/+$/, '')
+  return (usingFallback() ? FALLBACK_PROXY_URL : PROXY_URL || BASE_URL).replace(/\/+$/, '')
 }
 
 /**
  * 请求入口上的一个路径。首选入口在网络层连不上（fetch 抛 TypeError，不是 HTTP 错误、也不是用户取消）时，
- * 切到回退入口（FALLBACK_PROXY_URL）再发一次；这个标签页之后都走回退入口。
+ * 切到回退入口（FALLBACK_PROXY_URL）再发一次；之后 10 分钟内都走回退入口，过了再试首选入口。
  */
 export async function fetchEndpoint(path: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(`${endpoint()}${path}`, init)
   } catch (err) {
-    if (useFallback || !FALLBACK_PROXY_URL || init?.signal?.aborted || !(err instanceof TypeError)) throw err
-    useFallback = true
+    if (usingFallback() || !FALLBACK_PROXY_URL || init?.signal?.aborted || !(err instanceof TypeError)) throw err
+    fallbackSince = Date.now()
     try {
-      sessionStorage.setItem(FALLBACK_STORE, 'fallback')
+      sessionStorage.setItem(FALLBACK_STORE, String(fallbackSince))
     } catch {
       /* 存不了就只对这次页面生效 */
     }

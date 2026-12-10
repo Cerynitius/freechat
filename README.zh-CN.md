@@ -24,7 +24,7 @@
 
 这个上游只能通过「TLS + 裸 IP」访问，证书里也只写了那个 IP，没有域名。仓库里所有部署上的限制都从这一条事实推出来：代理必须跑在一台有完整网络访问权的机器上，而 Cloudflare Workers 不是这样的地方。详见[为什么这个代理跑不了在 Cloudflare Workers 上](#workers)。GitHub Actions runner 就是这样的地方：公开仓库的 Actions 不收钱，也不用你准备任何东西，所以 2026-11-21 之前默认托管在那里。
 
-线上站点 `https://ruixiuzhang.com/freechat` 连的是源站自己的 nginx，它为这个站点开了一个 `/freechat/` 前缀。`/freechat/v1/chat/completions` 只接受 `Origin` 为 `https://ruixiuzhang.com`、`https://www.ruixiuzhang.com` 或 `https://cerynitius.github.io` 的请求（其它一律回 `403`），每个访客 IP 同时只能跑一个生成（第二个回 `429`，带 `Retry-After: 5`），在服务端带上 API key，再交给本仓库的 `proxy/`。`proxy/` 要求请求带 `X-FC-Token` 头，页面靠解一道工作量证明题换到它（先 `GET /freechat/tools/challenge`，再 `POST /freechat/tools/token`；令牌 10 分钟有效，绑定访客 IP），并按 `proxy/freechat-policy.json` 里 Free Chat 的固定参数改写请求体：模型、系统提示词、工具清单、`max_tokens` 上限。`/freechat/tools/` 转给 `proxy/`（搜索、抓取）和文档服务，每个 IP 同时最多 2 个工具调用、每分钟最多 30 次。构建默认的 `PROXY_URL` 就是 `https://<源站>:1920/freechat`。
+线上站点 `https://ruixiuzhang.com/freechat` 连的是源站自己的 nginx（经直接解析到源站的 `fcapi.ruixiuzhang.com:1920`；境外连不上时改走 `freechat.truthailabs.com/freechat`，由那里的 Cloudflare Worker 转发），它为这个站点开了一个 `/freechat/` 前缀。`/freechat/v1/chat/completions` 只接受 `Origin` 为 `https://ruixiuzhang.com`、`https://www.ruixiuzhang.com`、`https://cerynitius.github.io` 或 `https://freechat.truthailabs.com` 的请求（其它一律回 `403`），每个访客 IP 同时只能跑一个生成（第二个回 `429`，带 `Retry-After: 5`），在服务端带上 API key，再交给本仓库的 `proxy/`。`proxy/` 要求请求带 `X-FC-Token` 头，页面靠解一道工作量证明题换到它（先 `GET /freechat/tools/challenge`，再 `POST /freechat/tools/token`；令牌 10 分钟有效，绑定访客 IP），并按 `proxy/freechat-policy.json` 里 Free Chat 的固定参数改写请求体：模型、系统提示词、工具清单、`max_tokens` 上限。`/freechat/tools/` 转给 `proxy/`（搜索、抓取）和文档服务，每个 IP 同时最多 2 个工具调用、每分钟最多 30 次。构建默认的 `PROXY_URL` 就是 `https://<源站>:1920/freechat`。
 
 这个仓库里全是静态的东西：构建产物就是纯 HTML、CSS 和 JavaScript，扔到 GitHub Pages 或者任意静态服务器都能跑。没有自带的后端，没有数据库，也没有账号体系。
 
@@ -287,7 +287,7 @@ POST /v1/chat/completions  ->  同样零 CORS 头
 <a id="hosting"></a>
 ### 代理跑在哪
 
-线上站点 `https://ruixiuzhang.com/freechat` 连的是源站自己的 nginx，它为这个站点开了一个 `/freechat/` 前缀。`/freechat/v1/chat/completions` 只接受 `Origin` 为 `https://ruixiuzhang.com`、`https://www.ruixiuzhang.com` 或 `https://cerynitius.github.io` 的请求（其它一律回 `403`），每个访客 IP 同时只能跑一个生成（第二个回 `429`，带 `Retry-After: 5`），在服务端带上 API key，再交给本仓库的 `proxy/`。`proxy/` 要求请求带 `X-FC-Token` 头，页面靠解一道工作量证明题换到它（先 `GET /freechat/tools/challenge`，再 `POST /freechat/tools/token`；令牌 10 分钟有效，绑定访客 IP），并按 `proxy/freechat-policy.json` 里 Free Chat 的固定参数改写请求体：模型、系统提示词、工具清单、`max_tokens` 上限。`/freechat/tools/` 转给 `proxy/`（搜索、抓取）和文档服务，每个 IP 同时最多 2 个工具调用、每分钟最多 30 次。构建默认的 `PROXY_URL` 就是 `https://<源站>:1920/freechat`。
+线上站点 `https://ruixiuzhang.com/freechat` 连的是源站自己的 nginx（经直接解析到源站的 `fcapi.ruixiuzhang.com:1920`；境外连不上时改走 `freechat.truthailabs.com/freechat`，由那里的 Cloudflare Worker 转发），它为这个站点开了一个 `/freechat/` 前缀。`/freechat/v1/chat/completions` 只接受 `Origin` 为 `https://ruixiuzhang.com`、`https://www.ruixiuzhang.com`、`https://cerynitius.github.io` 或 `https://freechat.truthailabs.com` 的请求（其它一律回 `403`），每个访客 IP 同时只能跑一个生成（第二个回 `429`，带 `Retry-After: 5`），在服务端带上 API key，再交给本仓库的 `proxy/`。`proxy/` 要求请求带 `X-FC-Token` 头，页面靠解一道工作量证明题换到它（先 `GET /freechat/tools/challenge`，再 `POST /freechat/tools/token`；令牌 10 分钟有效，绑定访客 IP），并按 `proxy/freechat-policy.json` 里 Free Chat 的固定参数改写请求体：模型、系统提示词、工具清单、`max_tokens` 上限。`/freechat/tools/` 转给 `proxy/`（搜索、抓取）和文档服务，每个 IP 同时最多 2 个工具调用、每分钟最多 30 次。构建默认的 `PROXY_URL` 就是 `https://<源站>:1920/freechat`。
 
 自己部署一份时，代理有三种放法，按值得尝试的顺序排。第一种不用注册账号、不用自己备机器，也一分钱不花。
 
@@ -475,7 +475,7 @@ curl https://freechat.truthailabs.com/v1/chat/completions \
 
    | 代理跑在哪 | `VITE_PROXY_URL` 填什么 |
    |---|---|
-   | 源站的 `/freechat/` 入口（线上站点） | 不用填：构建默认就是 `https://<源站>:1920/freechat`。 |
+   | 源站的 `/freechat/` 入口（线上站点） | 不用填：构建默认就是 `https://fcapi.ruixiuzhang.com:1920/freechat`，连不上时自动改走 `https://freechat.truthailabs.com/freechat`。 |
    | GitHub Actions | 隧道前面那个 Cloudflare Worker 的地址。它不会变，所以站点构建一次就一直有效。 |
    | 本机代理 + Cloudflare 快速隧道 | `npm run tunnel` 打出来的 `https://<随机串>.trycloudflare.com` 地址。脚本会自己把它写进这个变量。 |
    | Vercel | `https://<你的项目名>.vercel.app` |

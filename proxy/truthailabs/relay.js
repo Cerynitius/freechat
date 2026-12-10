@@ -16,6 +16,10 @@
  * 认证失败次数、限流都按真实访客 IP 算。调用方的 Authorization（fc-… key）原样带过去，Worker 不存任何 key。
  */
 export const ORIGIN_PORT = 1920
+/** 发给源站的 Host：让 nginx 选中只含 Free Chat 路径的 fcapi server（按 IP 连、不带 SNI 时默认会落到整台 :1920 的 server） */
+const ORIGIN_NAME = 'fcapi.ruixiuzhang.com'
+/** 网页聊天这条转发只放行这些路径 */
+const SITE_PATHS = [/^\/freechat\/v1\/chat\/completions$/, /^\/freechat\/tools\/[A-Za-z0-9_-]+$/, /^\/freechat\/keys$/, /^\/freechat\/api\/v1\/[A-Za-z0-9/_-]+$/]
 const MAX_BODY = 32 * 1024 * 1024
 const IDLE_MS = 60_000
 const MAX_IDLE = 8
@@ -202,6 +206,10 @@ export async function relayApi(request, env, pool, visitorIp, site = false) {
   if (!site && request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
   if (request.method !== 'GET' && request.method !== 'POST' && !(site && request.method === 'OPTIONS')) return jsonError(405, 'only GET and POST')
   const url = new URL(request.url)
+  // 编码过的斜杠/反斜杠/点、.. 都不收：nginx 会解码再归一化，能借此走出 /freechat/
+  if (/%2f|%5c|%2e|\.\.|\\/i.test(request.url.slice(url.origin.length).split('?')[0])) return jsonError(400, 'bad path')
+  if (site && !SITE_PATHS.some((re) => re.test(url.pathname))) return jsonError(404, 'not found')
+  if (!site && !/^\/v1(\/[A-Za-z0-9/_-]*)?$/.test(url.pathname)) return jsonError(404, 'not found')
   const target = site ? `${url.pathname}${url.search}` : `/freechat/api${url.pathname}${url.search}`
 
   let body = new Uint8Array(0)
@@ -209,7 +217,7 @@ export async function relayApi(request, env, pool, visitorIp, site = false) {
     body = new Uint8Array(await request.arrayBuffer())
     if (body.length > MAX_BODY) return jsonError(413, 'request body too large')
   }
-  const lines = [`${request.method} ${target} HTTP/1.1`, `Host: ${env.ORIGIN_IP}:${ORIGIN_PORT}`]
+  const lines = [`${request.method} ${target} HTTP/1.1`, `Host: ${ORIGIN_NAME}:${ORIGIN_PORT}`]
   for (const name of site ? SITE_PASS_HEADERS : PASS_HEADERS) {
     const v = request.headers.get(name)
     if (v && !/[\r\n]/.test(v)) lines.push(`${name}: ${v}`)
@@ -222,9 +230,12 @@ export async function relayApi(request, env, pool, visitorIp, site = false) {
 
   const t0 = Date.now()
   let conn, reused, res, tConnected
+  let connectFailures = 0
   for (let attempt = 0; ; attempt++) {
+    let connected = false
     try {
       ;({ conn, reused } = await pool.get())
+      connected = true
       tConnected = Date.now() - t0
       res = await exchange(conn, reused, head, body)
       break
@@ -232,6 +243,8 @@ export async function relayApi(request, env, pool, visitorIp, site = false) {
       if (conn) conn.close()
       conn = null
       if (err instanceof Retryable && attempt === 0) continue
+      // 建连失败（请求还没发出去）：刚部署完的新实例偶尔连不上，再试两次
+      if (!connected && ++connectFailures <= 2) continue
       return jsonError(502, 'upstream unavailable, try again shortly')
     }
   }
@@ -253,6 +266,7 @@ export async function relayApi(request, env, pool, visitorIp, site = false) {
     if (name === 'connection' && /close/i.test(value)) keepAlive = false
     if (['connection', 'content-length', 'transfer-encoding', 'keep-alive', 'server', 'date'].includes(name)) continue
     if (!site && name.startsWith('access-control-')) continue
+    if (name === 'location' && value.includes(env.ORIGIN_IP)) continue
     headers.append(name, value)
   }
   if ((headers.get('content-type') || '').includes('text/event-stream')) headers.set('Cache-Control', 'no-cache, no-transform')

@@ -1,18 +1,40 @@
-# 通过 Cloudflare API 部署 freechat.truthailabs.com 的 Worker（没有装 wrangler 时用）。
-# 资源配置（run_worker_first）只能随一次资源上传会话的 jwt 一起改：先 assets-upload-session 拿 jwt 存到 $CF_DIR/assets.jwt。
 #!/bin/bash
-# usage: deploy.sh SECRET [placement-json]
-D=${CF_DIR:?dir with token, assets.jwt}; T=$(cat $D/token); A=4c073cd42000b12a4d61bb679c0043d4; API=https://api.cloudflare.com/client/v4/accounts/$A/workers
+# 通过 Cloudflare API 部署 freechat.truthailabs.com 的 Worker（没有装 wrangler 时用）。
+# 用法：CF_DIR=<放 token 的目录> CF_ACCOUNT=<账号 ID> ./deploy-api.sh.example RELAY_SECRET '' ORIGIN_IP
+#   CF_DIR/token       Cloudflare API token（权限：Workers Scripts 编辑）
+#   CF_DIR/assets.jwt  可选。要改资源配置（run_worker_first 等）时才需要：先用 lzw 页面文件的完整清单
+#                      调 assets-upload-session 拿到 jwt 存在这里；没有这个文件就沿用现有资源和配置（keep_assets）。
+# 第 2 个参数是可选的 JSON，合并进 metadata（比如 placement）。
+set -euo pipefail
+D=${CF_DIR:?dir with token}; A=${CF_ACCOUNT:?cloudflare account id}
+T=$(cat "$D/token"); API=https://api.cloudflare.com/client/v4/accounts/$A/workers
+cd "$(dirname "$0")"
 umask 077
-python3 - "$1" "${2:-}" "${3:?origin ip}" > $D/meta.json <<'PY'
-import json,sys
-m={"main_module":"worker.js","compatibility_date":"2026-11-01",
- "assets":{"jwt":open("${CF_DIR:?dir with token, assets.jwt}/assets.jwt").read().strip(),"config":{"html_handling":"auto-trailing-slash","not_found_handling":"none","run_worker_first":["/","/index.html","/v1/*","/fc-apikey.js"]}},
- "bindings":[{"type":"assets","name":"ASSETS"},{"type":"secret_text","name":"RELAY_SECRET","text":sys.argv[1]},{"type":"secret_text","name":"ORIGIN_IP","text":sys.argv[3]},{"type":"plain_text","name":"DEPLOY_ID","text":__import__("time").strftime("%Y%m%d%H%M%S")}]}
-m["bindings"].append({"type":"durable_object_namespace","name":"POOL","class_name":"OriginPool"})
-if sys.argv[2]: m.update(json.loads(sys.argv[2]))
+META=$(mktemp "$D/meta.XXXXXX.json")
+JWT_FILE="$D/assets.jwt" python3 - "$1" "${2:-}" "${3:?origin ip}" > "$META" <<'PY'
+import json, os, sys, time
+m = {"main_module": "worker.js", "compatibility_date": "2026-11-01",
+     "bindings": [{"type": "assets", "name": "ASSETS"},
+                  {"type": "secret_text", "name": "RELAY_SECRET", "text": sys.argv[1]},
+                  {"type": "secret_text", "name": "ORIGIN_IP", "text": sys.argv[3]},
+                  # 每次部署换一个连接池实例：正在跑的 Durable Object 部署后不一定重启
+                  {"type": "plain_text", "name": "DEPLOY_ID", "text": time.strftime("%Y%m%d%H%M%S")},
+                  {"type": "durable_object_namespace", "name": "POOL", "class_name": "OriginPool"}]}
+jwt = os.environ["JWT_FILE"]
+if os.path.exists(jwt):
+    m["assets"] = {"jwt": open(jwt).read().strip(),
+                   "config": {"html_handling": "auto-trailing-slash", "not_found_handling": "none",
+                              "run_worker_first": ["/", "/index.html", "/v1/*", "/fc-apikey.js", "/freechat/*", "/assets/*.js"]}}
+else:
+    m["keep_assets"] = True
+if sys.argv[2]:
+    m.update(json.loads(sys.argv[2]))
 print(json.dumps(m))
 PY
-cd /home/zrx/src/freechat/proxy/truthailabs
-curl -s -m 60 -X PUT -H "Authorization: Bearer $T" "$API/scripts/freechat" -F "metadata=@$D/meta.json;type=application/json" -F "worker.js=@worker.js;type=application/javascript+module;filename=worker.js" -F "relay.js=@relay.js;type=application/javascript+module;filename=relay.js" -F "apikey-ui.txt=@apikey-ui.txt;type=text/plain;filename=apikey-ui.txt" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("deploy",d["success"],d.get("errors"),(d.get("result") or {}).get("placement_mode"),(d.get("result") or {}).get("placement"))'
-rm -f $D/meta.json
+curl -s -m 60 -X PUT -H "Authorization: Bearer $T" "$API/scripts/freechat" \
+  -F "metadata=@$META;type=application/json" \
+  -F "worker.js=@worker.js;type=application/javascript+module;filename=worker.js" \
+  -F "relay.js=@relay.js;type=application/javascript+module;filename=relay.js" \
+  -F "apikey-ui.txt=@apikey-ui.txt;type=text/plain;filename=apikey-ui.txt" |
+  python3 -c 'import sys,json;d=json.load(sys.stdin);print("deploy",d["success"],d.get("errors"))'
+: > "$META"

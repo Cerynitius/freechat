@@ -1,14 +1,19 @@
-# freechat.truthailabs.com（lzw 的 Cloudflare 账号）：页面 + /v1 API 转发
+# freechat.truthailabs.com（lzw 的 Cloudflare 账号）的 Worker：lzw 的页面 + 补充（API Key 分页、/v1 和 /freechat 转发）。
+# 注意：assets.directory 必须是 lzw 页面文件的副本（他的构建产物），不能是本仓库的 dist ——
+# 否则会把他的页面换成我们的。没有他的文件时用 deploy-api.sh.example（沿用线上资源）。
 name = "freechat"
 main = "worker.js"
-compatibility_date = "2025-06-01"
+compatibility_date = "2026-11-01"
 
 [assets]
-directory = "../../dist"
+directory = "./lzw-site"
 binding = "ASSETS"
-not_found_handling = "single-page-application"
+not_found_handling = "none"
+html_handling = "auto-trailing-slash"
+run_worker_first = ["/", "/index.html", "/v1/*", "/fc-apikey.js", "/freechat/*", "/assets/*.js"]
 
-# RELAY_SECRET 不写在这里：wrangler secret put RELAY_SECRET
+# 不写在这里：wrangler secret put RELAY_SECRET（和源站 nginx 的 X-FC-Relay 一致）、wrangler secret put ORIGIN_IP
+# DEPLOY_ID：每次部署换一个值（wrangler deploy --var DEPLOY_ID:$(date +%s)），让连接池换新实例
 
 [[durable_objects.bindings]]
 name = "POOL"

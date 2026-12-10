@@ -12,6 +12,18 @@ import { DurableObject } from 'cloudflare:workers'
 import { makePool, relayApi } from './relay.js'
 import APIKEY_UI from './apikey-ui.txt'
 
+/** 网页聊天的直连入口（域名直接解析到源站；没备案，境外连不上） */
+const DIRECT_SITE = 'https://fcapi.ruixiuzhang.com:1920/freechat'
+/**
+ * 插在 <head> 最前面、先于页面代码执行：发往直连入口的请求在网络层失败（TypeError，不是 HTTP 错误、不是取消）时，
+ * 改走同域 /freechat（本 Worker 转发到源站）；之后 10 分钟内直接走同域，过了再试直连。
+ */
+const FETCH_FALLBACK = `(()=>{const P=${JSON.stringify(DIRECT_SITE)},K='fc.endpoint.fallback',F=location.origin+'/freechat',f=window.fetch.bind(window);
+const recent=()=>{try{const t=Number(sessionStorage.getItem(K));return t>0&&Date.now()-t<6e5}catch(e){return false}};
+window.fetch=async(i,o)=>{const u=typeof i==='string'?i:i instanceof URL?i.href:'';if(!u.startsWith(P))return f(i,o);
+const alt=()=>f(F+u.slice(P.length),o);if(recent())return alt();
+try{return await f(i,o)}catch(e){if(!(e instanceof TypeError)||(o&&o.signal&&o.signal.aborted))throw e;try{sessionStorage.setItem(K,String(Date.now()))}catch(x){}return alt()}}})()`
+
 export class OriginPool extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env)
@@ -41,12 +53,26 @@ export default {
       })
     }
     let response = await env.ASSETS.fetch(request)
+    // 页面自带的 JS 里写死了源站 IP：换成直连域名（国内照样直连；境外连不上时由 FETCH_FALLBACK 改走同域 /freechat）
+    if (url.pathname.startsWith('/assets/') && url.pathname.endsWith('.js') && response.ok && env.ORIGIN_IP) {
+      const text = await response.text()
+      const bare = `https://${env.ORIGIN_IP}:1920/freechat`
+      const headers = new Headers(response.headers)
+      headers.delete('Content-Length')
+      headers.delete('ETag')
+      return new Response(text.split(bare).join(DIRECT_SITE), { status: response.status, headers })
+    }
     if (response.status === 404 && (request.headers.get('Accept') || '').includes('text/html')) {
       response = await env.ASSETS.fetch(new Request(new URL('/', request.url), request))
     }
     if ((response.headers.get('Content-Type') || '').includes('text/html')) {
       response = new HTMLRewriter()
-        .on('head', { element: (e) => e.append('<script src="/fc-apikey.js" defer></script>', { html: true }) })
+        .on('head', {
+          element: (e) => {
+            e.prepend(`<script>${FETCH_FALLBACK}</script>`, { html: true })
+            e.append('<script src="/fc-apikey.js" defer></script>', { html: true })
+          },
+        })
         .transform(response)
     }
     return response
