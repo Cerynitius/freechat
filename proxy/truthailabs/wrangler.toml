@@ -7,6 +7,13 @@ compatibility_date = "2025-06-01"
 directory = "../../dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/v1", "/v1/*"]
 
 # RELAY_SECRET 不写在这里：wrangler secret put RELAY_SECRET
+
+[[durable_objects.bindings]]
+name = "POOL"
+class_name = "OriginPool"
+
+[[migrations]]
+tag = "pool1"
+new_sqlite_classes = ["OriginPool"]

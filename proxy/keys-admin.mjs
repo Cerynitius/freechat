@@ -6,6 +6,7 @@
  * 用法（和服务用同一个 key 库与 pepper）：
  *   FC_KEYS_FILE=… FC_KEY_PEPPER_FILE=… node keys-admin.mjs list
  *   FC_KEYS_FILE=… FC_KEY_PEPPER_FILE=… node keys-admin.mjs revoke <id>
+ *   FC_KEYS_FILE=… FC_KEY_PEPPER_FILE=… node keys-admin.mjs issue [备注]   （站长手动发一个，不受每 IP 限额）
  */
 import { readFileSync } from 'node:fs'
 import { createKeyStore } from './keystore.mjs'
@@ -20,7 +21,10 @@ if (cmd === 'list') {
   }
 } else if (cmd === 'revoke' && id) {
   console.log((await store.revoke(id)) ? `revoked ${id}` : `no key ${id}`)
+} else if (cmd === 'issue') {
+  const r = await store.issue(`admin:${id || ''}`)
+  console.log(r.key ? `${r.id}\t${r.key}` : r.message)
 } else {
-  console.error('用法：keys-admin.mjs list | revoke <id>')
+  console.error('用法：keys-admin.mjs list | revoke <id> | issue [备注]')
   process.exit(2)
 }

@@ -617,13 +617,10 @@ async function handleKeyedApi(request, path, url, config, store, upstream) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.messages)) {
     return fail(400, 'invalid_request', '缺少 messages 数组')
   }
-  // 模型固定；输出上限和 Free Chat 一样；n、logprobs 这类多份输出不给
-  body.model = policy.model
-  for (const k of ['max_tokens', 'max_completion_tokens']) {
-    if (body[k] != null) body[k] = Math.max(1, Math.min(policy.maxTokens, Math.floor(Number(body[k]) || policy.maxTokens)))
-  }
-  delete body.n
-  delete body.best_of
+  // 白名单：只把标准参数交给工作站；模型固定，输出上限和 Free Chat 一样
+  const clean = sanitizeApiBody(body)
+  if (clean.error) return fail(400, 'invalid_request', clean.error)
+  body = clean.body
 
   const release = store.acquire(rec.id)
   if (release) store.touch(rec)
@@ -676,4 +673,69 @@ async function handleKeyedApi(request, path, url, config, store, upstream) {
     },
   })
   return new Response(stream, { status: out.status, statusText: out.statusText, headers: out.headers })
+}
+
+// ---------------------------------------------------------------------------
+// API 请求白名单。请求最终在站长的工作站上执行，所以：
+// - 只放行标准 Chat Completions 参数，vLLM 的扩展参数（guided_*、logits_processors、kv_transfer_params、
+//   vllm_xargs、priority 之类）一律丢掉；
+// - 图片只收 base64 data: URL —— 不收网址，工作站不会替调用方去下载任何东西；视频、音频、文件不收；
+// - 工具只收 type=function，不能触发服务端联网搜索（web_search_options / 托管工具），工作站不会替调用方抓网页。
+const API_FIELDS = new Set([
+  'messages', 'stream', 'stream_options', 'max_tokens', 'max_completion_tokens', 'temperature', 'top_p',
+  'presence_penalty', 'frequency_penalty', 'stop', 'seed', 'tools', 'tool_choice', 'parallel_tool_calls',
+  'reasoning_effort', 'response_format', 'user',
+])
+const API_ROLES = new Set(['system', 'developer', 'user', 'assistant', 'tool'])
+const MAX_API_IMAGES = 8
+const MAX_API_TOOLS = 64
+
+function sanitizeApiBody(input) {
+  const out = {}
+  for (const k of Object.keys(input)) if (API_FIELDS.has(k)) out[k] = input[k]
+  out.model = policy.model
+  for (const k of ['max_tokens', 'max_completion_tokens']) {
+    if (out[k] != null) out[k] = Math.max(1, Math.min(policy.maxTokens, Math.floor(Number(out[k]) || policy.maxTokens)))
+  }
+  if (out.stream_options != null) {
+    out.stream_options = { include_usage: Boolean(out.stream_options && out.stream_options.include_usage) }
+  }
+  if (out.response_format != null) {
+    const t = out.response_format && out.response_format.type
+    if (t !== 'text' && t !== 'json_object') return { error: 'response_format 只支持 text 和 json_object' }
+    out.response_format = { type: t }
+  }
+  if (out.stop != null && !(typeof out.stop === 'string' || (Array.isArray(out.stop) && out.stop.length <= 8))) {
+    return { error: 'stop 最多 8 个字符串' }
+  }
+  if (out.tools != null) {
+    if (!Array.isArray(out.tools) || out.tools.length > MAX_API_TOOLS) return { error: `tools 最多 ${MAX_API_TOOLS} 个` }
+    for (const t of out.tools) {
+      if (!t || t.type !== 'function' || !t.function || typeof t.function.name !== 'string') {
+        return { error: 'tools 只支持 type 为 function 的工具' }
+      }
+    }
+  }
+  let images = 0
+  for (const m of out.messages) {
+    if (!m || typeof m !== 'object' || !API_ROLES.has(m.role)) return { error: 'messages 里有不认识的 role' }
+    if (Array.isArray(m.content)) {
+      for (const part of m.content) {
+        if (!part || typeof part !== 'object') return { error: 'content 片段格式不对' }
+        if (part.type === 'text') continue
+        if (part.type === 'image_url') {
+          const u = typeof part.image_url === 'string' ? part.image_url : part.image_url && part.image_url.url
+          if (typeof u !== 'string' || !/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(u)) {
+            return { error: '图片只收 base64 的 data:image/…;base64, 地址，不收网址' }
+          }
+          if (++images > MAX_API_IMAGES) return { error: `一次最多 ${MAX_API_IMAGES} 张图片` }
+          continue
+        }
+        return { error: `不支持的 content 类型：${String(part.type).slice(0, 40)}` }
+      }
+    } else if (m.content != null && typeof m.content !== 'string') {
+      return { error: 'content 只能是字符串或片段数组' }
+    }
+  }
+  return { body: out }
 }
