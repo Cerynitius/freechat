@@ -123,6 +123,9 @@ export async function createKeyStore(file, opts = {}) {
         else active.set(id, left)
       }
     },
+    activeCount(id) {
+      return active.get(id) || 0
+    },
     /** 记一次使用（只记时间和次数，不记内容），攒 5 秒写一次盘 */
     touch(rec) {
       rec.lastUsed = new Date().toISOString()

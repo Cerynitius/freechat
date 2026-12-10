@@ -7,7 +7,7 @@ import { requestPersist, storageInfo, type StorageInfo } from '@/lib/db'
 import { backupFileName, download, formatBytes, makeBackup, parseBackup } from '@/lib/export'
 import { clearDrafts } from '@/lib/storage'
 import type { FontSize, SendKey, ThemeMode, UiStyle } from '@/state/types'
-import { ApiKeySection } from './ApiKeySection'
+import { ApiKeyPanel } from './ApiKeyPanel'
 import { SHORTCUTS, modKey } from './shortcuts'
 
 /** 自定义指令的长度上限 —— 它每一轮都会发给模型，太长就是在烧上下文 */
@@ -75,6 +75,7 @@ export function SettingsDialog(): React.ReactElement | null {
   const [info, setInfo] = useState<StorageInfo | null>(null)
   const [instructions, setInstructions] = useState(settings.instructions)
   const [confirmClear, setConfirmClear] = useState(false)
+  const [tab, setTab] = useState<'general' | 'api'>('general')
   const fileRef = useRef<HTMLInputElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
 
@@ -185,7 +186,31 @@ export function SettingsDialog(): React.ReactElement | null {
           </button>
         </div>
 
+        <div className="settings-tabs" role="tablist">
+          {(
+            [
+              ['general', '通用'],
+              ['api', 'API Key'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              className={tab === id ? 'settings-tab is-active' : 'settings-tab'}
+              onClick={() => setTab(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
         <div className="dialog__body">
+          {tab === 'api' ? (
+            <ApiKeyPanel />
+          ) : (
+          <>
           <section>
             <h3 className="settings-h">外观</h3>
             <Row title="界面风格" hint={settings.uiStyle === 'web' ? '原来的样子' : '仿 Claude Code 的命令行界面'}>
@@ -335,8 +360,6 @@ export function SettingsDialog(): React.ReactElement | null {
             </div>
           </section>
 
-          <ApiKeySection />
-
           <section>
             <h3 className="settings-h">快捷键</h3>
             <dl className="shortcut-list">
@@ -350,6 +373,8 @@ export function SettingsDialog(): React.ReactElement | null {
               ))}
             </dl>
           </section>
+          </>
+          )}
         </div>
       </div>
     </div>,

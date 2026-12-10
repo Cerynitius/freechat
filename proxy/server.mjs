@@ -54,6 +54,7 @@ const env = {
   FC_TOKEN_TTL_SEC: process.env.FC_TOKEN_TTL_SEC,
   // API Key（FC_KEYS_FILE 有值才开）：每人一个 key，单 key 并发上限 FC_KEY_CONCURRENCY
   FC_API_BASE: process.env.FC_API_BASE,
+  FC_API_DIRECT_BASE: process.env.FC_API_DIRECT_BASE,
 }
 if (String(process.env.FC_KEYS_FILE || '').trim()) {
   // pepper 从单独的文件读（systemd LoadCredential），不放进环境变量、不和 key 库放一起

@@ -545,11 +545,14 @@ async function handleKeyIssue(request, config, store, cors, env) {
   if (issued.error) {
     return jsonResponse(429, { error: { type: 'rate_limit_error', code: issued.error, message: issued.message } }, cors)
   }
-  const { key } = issued
+  const { key, id } = issued
   const res = jsonResponse(
     200,
     {
       key,
+      id,
+      created: new Date().toISOString(),
+      direct_base_url: String(env.FC_API_DIRECT_BASE || '').trim() || null,
       base_url: String(env.FC_API_BASE || '').trim() || null,
       model: policy.model,
       max_concurrent: store.maxConcurrent,
@@ -575,6 +578,27 @@ async function handleKeyedApi(request, path, url, config, store, upstream) {
   if (auth.error) return fail(401, 'authentication_error', 'API key 无效：请求头要带 Authorization: Bearer fc-…（在 Free Chat 设置里申请）')
   const rec = auth.rec
 
+  // 管理自己的 key：查看用量 / 吊销（只能管带来的这一个）
+  if (path === '/api/v1/key') {
+    if (request.method !== 'GET') return fail(405, 'invalid_request', '只接受 GET')
+    return jsonResponse(
+      200,
+      {
+        id: rec.id,
+        created: rec.created,
+        uses: rec.uses || 0,
+        last_used: rec.lastUsed || null,
+        active_requests: store.activeCount(rec.id),
+        max_concurrent: store.maxConcurrent,
+      },
+      API_CORS,
+    )
+  }
+  if (path === '/api/v1/key/revoke') {
+    if (request.method !== 'POST') return fail(405, 'invalid_request', '只接受 POST')
+    await store.revoke(rec.id)
+    return jsonResponse(200, { id: rec.id, revoked: true }, API_CORS)
+  }
   if (path === '/api/v1/models') {
     if (request.method !== 'GET') return fail(405, 'invalid_request', '只接受 GET')
     return jsonResponse(200, { object: 'list', data: [{ id: policy.model, object: 'model', owned_by: 'freechat' }] }, API_CORS)

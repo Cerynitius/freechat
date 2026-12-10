@@ -1022,6 +1022,83 @@ html[data-font-size='lg'] {
 .settings-textarea::placeholder {
   color: var(--color-faint);
 }
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 20px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.settings-tab {
+  position: relative;
+  padding: 6px 10px 9px;
+  font-size: 13px;
+  color: var(--color-muted);
+}
+.settings-tab:hover {
+  color: var(--color-ink);
+}
+.settings-tab.is-active {
+  color: var(--color-ink);
+}
+.settings-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  background: var(--color-ink);
+}
+.dialog__head:has(+ .settings-tabs) {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+.apikey-panel > section {
+  padding-top: 16px;
+}
+.apikey-panel > section + section {
+  margin-top: 16px;
+  border-top: 1px solid var(--color-line);
+}
+.apikey-list {
+  display: flex;
+  flex-direction: column;
+}
+.apikey-item {
+  padding: 9px 0;
+}
+.apikey-item + .apikey-item {
+  border-top: 1px solid var(--color-line-soft);
+}
+.apikey-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.apikey-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+.apikey-bad {
+  color: var(--color-red-ink);
+}
+.apikey-example {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--color-ink);
+}
 .apikey-row {
   display: flex;
   align-items: center;
