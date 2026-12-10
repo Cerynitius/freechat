@@ -443,6 +443,21 @@ The proxy injects the key on every upstream request, so the frontend does not ne
 Whichever path you choose, rotate the key periodically. A key that has been sitting in a public bundle should be treated as compromised.
 
 <a id="deploy"></a>
+### API key
+
+Get your own API key under Settings → API (one per person; the key is shown only to you and kept only in your browser), then call it from any OpenAI-compatible client:
+
+```bash
+curl https://freechat.truthailabs.com/v1/chat/completions \
+  -H "Authorization: Bearer fc-…" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"qwen4-35b","messages":[{"role":"user","content":"Hello"}],"stream":true}'
+```
+
+- Endpoints: `/v1/chat/completions`, `/v1/models`; the model is `qwen4-35b`.
+- At most 2 requests in flight per key; more get 429.
+- At most 3 keys per network per 24 hours.
+
 ## Deployment
 
 ### GitHub Pages

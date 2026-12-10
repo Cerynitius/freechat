@@ -1,0 +1,12 @@
+# freechat.truthailabs.com（lzw 的 Cloudflare 账号）：页面 + /v1 API 转发
+name = "freechat"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+[assets]
+directory = "../../dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/v1", "/v1/*"]
+
+# RELAY_SECRET 不写在这里：wrangler secret put RELAY_SECRET

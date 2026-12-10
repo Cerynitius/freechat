@@ -445,6 +445,21 @@ key 可以放在两个地方：
 不管走哪条路，都要定期轮换 key。已经躺进公开 bundle 里的 key，应当当成已经泄露处理。
 
 <a id="deploy"></a>
+### API Key
+
+在「设置与数据 → API」里申请一个自己的 API Key（每人一个，key 只显示给你、只存在你的浏览器里），然后用任何 OpenAI 兼容的客户端调用：
+
+```bash
+curl https://freechat.truthailabs.com/v1/chat/completions \
+  -H "Authorization: Bearer fc-…" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"qwen4-35b","messages":[{"role":"user","content":"你好"}],"stream":true}'
+```
+
+- 接口：`/v1/chat/completions`、`/v1/models`；模型固定为 `qwen4-35b`。
+- 同一个 key 同时最多 2 个请求，多出来的回 429。
+- 同一个网络 24 小时内最多申请 3 个 key。
+
 ## 部署
 
 ### 部署到 GitHub Pages
