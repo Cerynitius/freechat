@@ -8,6 +8,8 @@ import { useApp } from '@/state/store'
 const STORE = 'freechat.apiKeys'
 const LEGACY_STORE = 'freechat.apiKey'
 const DEFAULT_BASE = 'https://freechat.truthailabs.com/v1'
+/** 国内直连：域名直接解析到源站（境外连不上，境外用上面那个） */
+const DIRECT_BASE = 'https://fcapi.ruixiuzhang.com:1920/freechat/api/v1'
 
 interface SavedKey {
   key: string
@@ -44,10 +46,6 @@ function saveKeys(list: SavedKey[]): void {
   localStorage.setItem(STORE, JSON.stringify(list))
 }
 
-function apiBase(k: SavedKey): string {
-  return k.base_url || DEFAULT_BASE
-}
-
 function when(iso: string | null | undefined): string {
   if (!iso) return '—'
   const d = new Date(iso)
@@ -75,7 +73,7 @@ export function ApiKeyPanel(): React.ReactElement {
     await Promise.all(
       list.map(async (k) => {
         try {
-          const r = await fetch(`${apiBase(k)}/key`, { headers: { Authorization: `Bearer ${k.key}` }, cache: 'no-store' })
+          const r = await fetchEndpoint('/api/v1/key', { headers: { Authorization: `Bearer ${k.key}` }, cache: 'no-store' })
           if (r.status === 401) next[k.key] = { uses: 0, last_used: null, active_requests: 0, max_concurrent: 2, revoked: true }
           else if (r.ok) next[k.key] = (await r.json()) as KeyInfo
         } catch {
@@ -143,7 +141,7 @@ export function ApiKeyPanel(): React.ReactElement {
     }
     setArmed(null)
     try {
-      const r = await fetch(`${apiBase(k)}/key/revoke`, { method: 'POST', headers: { Authorization: `Bearer ${k.key}` } })
+      const r = await fetchEndpoint('/api/v1/key/revoke', { method: 'POST', headers: { Authorization: `Bearer ${k.key}` } })
       if (!r.ok && r.status !== 401) {
         pushToast({ text: `吊销失败（${r.status}）`, tone: 'error' })
         return
@@ -240,6 +238,14 @@ export function ApiKeyPanel(): React.ReactElement {
           <span className="apikey-label">Base URL</span>
           <code className="apikey-val">{base}</code>
           <button type="button" className="btn btn-ghost settings-btn" onClick={() => copy(base, ' Base URL')}>
+            <Copy size={14} weight="bold" />
+            复制
+          </button>
+        </div>
+        <div className="apikey-row">
+          <span className="apikey-label">国内直连</span>
+          <code className="apikey-val">{DIRECT_BASE}</code>
+          <button type="button" className="btn btn-ghost settings-btn" onClick={() => copy(DIRECT_BASE, '国内直连地址')}>
             <Copy size={14} weight="bold" />
             复制
           </button>

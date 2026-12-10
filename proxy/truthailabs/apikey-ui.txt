@@ -7,6 +7,7 @@
   'use strict'
   const ORIGIN = '/freechat' // 同域：Worker 转发到源站（源站地址不出现在页面里）
   const BASE = 'https://freechat.truthailabs.com/v1'
+  const DIRECT = 'https://fcapi.ruixiuzhang.com:1920/freechat/api/v1' // 国内直连（境外连不上）
   const STORE = 'freechat.apiKeys'
 
   const zh = () => (document.documentElement.lang || '').toLowerCase().startsWith('zh')
@@ -34,6 +35,7 @@
     dead: ['已失效', 'Revoked'],
     usage: ['调用方式', 'How to call'],
     model: ['模型', 'Model'],
+    direct: ['国内直连', 'Direct (China)'],
     copied: ['已复制', 'Copied'],
     copyFail: ['复制失败，手动选中复制吧', 'Copy failed; select and copy it by hand'],
     got: ['已申请新的 API Key', 'New API key created'],
@@ -277,6 +279,7 @@
           null,
           el('h3', { class: 'settings-h' }, t('usage')),
           row('Base URL', BASE, true),
+          row(t('direct'), DIRECT, true),
           row(t('model'), 'qwen4-35b', false),
           el(
             'pre',

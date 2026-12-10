@@ -20,7 +20,7 @@ const MAX_BODY = 32 * 1024 * 1024
 const IDLE_MS = 60_000
 const MAX_IDLE = 8
 const PASS_HEADERS = ['authorization', 'content-type', 'accept']
-const SITE_PASS_HEADERS = ['origin', 'content-type', 'accept', 'x-fc-token', 'access-control-request-method', 'access-control-request-headers']
+const SITE_PASS_HEADERS = ['authorization', 'origin', 'content-type', 'accept', 'x-fc-token', 'access-control-request-method', 'access-control-request-headers']
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
