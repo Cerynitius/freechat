@@ -38,6 +38,13 @@ export class OriginPool extends DurableObject {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
+    // Mobile browsers often open http://: the page's Origin is then http://, which the origin's CORS/origin check
+    // refuses, so chat fails on both the direct and the fallback route. Send every http request to https
+    // (301 for GET/HEAD, 308 keeps the method and body for API calls).
+    if (url.protocol === 'http:') {
+      url.protocol = 'https:'
+      return Response.redirect(url.toString(), request.method === 'GET' || request.method === 'HEAD' ? 301 : 308)
+    }
     if (url.pathname === '/v1' || url.pathname.startsWith('/v1/') || url.pathname.startsWith('/freechat/')) {
       const visitor = request.headers.get('CF-Connecting-IP') || ''
       if (!env.POOL) return relayApi(request, env, makePool(connect, env.ORIGIN_IP), visitor, url.pathname.startsWith('/freechat/'))
