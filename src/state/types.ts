@@ -167,6 +167,10 @@ export interface Settings {
   instructions: string
   /** 导出 / 复制时带不带思考过程 */
   exportReasoning: boolean
+  /** 去审查付费版的 key（fcp-…）；只存在这个浏览器里 */
+  paidKey: string
+  /** 聊天用去审查版（要有 paidKey） */
+  uncensored: boolean
 }
 
 export interface Toast {

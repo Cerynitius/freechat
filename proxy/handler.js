@@ -11,6 +11,8 @@
 
 import { TOOL_PATHS, handleToolRequest } from './tools.js'
 import { createGuard, enforceChatPolicy } from './guard.js'
+import { meterBody } from './meter.js'
+import { qrSvg } from './qr.mjs'
 import policy from './freechat-policy.json' with { type: 'json' }
 
 /** 上游地址不写进代码：用环境变量 UPSTREAM（或 --upstream）给出，形如 https://<源站>:1920；http:// 会被 nginx 用 400 挡掉。 */
@@ -185,7 +187,7 @@ function buildCorsHeaders(origin, allowedOrigins) {
   headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
   headers.set(
     'Access-Control-Allow-Headers',
-    'Authorization, Content-Type, Accept, X-Requested-With',
+    'Authorization, Content-Type, Accept, X-Requested-With, X-FC-Token, X-FC-Paid-Key',
   )
   headers.set('Access-Control-Expose-Headers', 'Content-Type')
   headers.set('Access-Control-Max-Age', '86400')
@@ -420,10 +422,18 @@ export async function handleRequest(request, env) {
 
   // API Key（只在 Node 部署里有：server.mjs 把 key 库放进 env.FC_KEY_STORE）
   const keyStore = env && env.FC_KEY_STORE
+  // 去审查付费版（只在 Node 部署里有：server.mjs 把账本放进 env.FC_BILLING）
+  const billing = env && env.FC_BILLING
+  if (billing && path.startsWith('/pay/')) {
+    return handlePay(request, path, config, billing, cors)
+  }
   if (keyStore && path === '/keys') {
     return handleKeyIssue(request, config, keyStore, cors, env)
   }
   if (keyStore && path.startsWith('/api/v1/')) {
+    if (billing && billing.isPaidKey(request.headers.get('Authorization'))) {
+      return handlePaidApi(request, path, url, config, billing, upstream)
+    }
     return handleKeyedApi(request, path, url, config, keyStore, upstream)
   }
 
@@ -488,6 +498,17 @@ export async function handleRequest(request, env) {
     }
     const out = enforceChatPolicy(parsed)
     if (!out.ok) return jsonResponse(400, { error: { type: 'invalid_request', message: out.message } }, cors)
+    // 设置里填了付费 key：同样的固定参数，换成去审查模型，按付费 key 计费
+    const paidKey = request.headers.get('X-FC-Paid-Key')
+    if (paidKey && billing) {
+      const auth = billing.authenticate(paidKey, clientIp(request, config))
+      if (auth.error) {
+        return jsonResponse(auth.error === 'too_many_failures' ? 429 : 401,
+          { error: { type: 'authentication_error', code: 'paid_key_invalid', message: auth.error === 'too_many_failures' ? '付费 key 认证失败次数太多，10 分钟后再试' : '付费 key 无效或已吊销，请在设置里检查' } }, cors)
+      }
+      init.headers.set('Content-Type', 'application/json')
+      return runPaid(request, out.body, auth.acc, billing, upstreamUrl, init.headers, cors)
+    }
     init.headers.set('Content-Type', 'application/json')
     init.body = JSON.stringify(out.body)
   } else if (request.method !== 'GET' && request.method !== 'HEAD' && request.body) {
@@ -561,6 +582,193 @@ async function handleKeyIssue(request, config, store, cors, env) {
   res.headers.set('Cache-Control', 'no-store')
   return res
 }
+
+// ---------------------------------------------------------------------------
+// 去审查付费版：付费 key（fcp-…）调 /api/v1/*，或网页聊天带 X-FC-Paid-Key。模型固定 qwen4-35b-uncsr，
+// 周卡期内不计量，否则按 usage 从余额里扣（billing.mjs）。下单 / 查单 / 支付通知走 /pay/*。
+
+async function handlePaidApi(request, path, url, config, billing, upstream) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: API_CORS })
+  const fail = (status, type, message, extra) => jsonResponse(status, { error: { type, message, ...(extra || {}) } }, API_CORS)
+  const auth = billing.authenticate(request.headers.get('Authorization'), clientIp(request, config))
+  if (auth.error === 'too_many_failures') {
+    const r = fail(429, 'rate_limit_error', '认证失败次数太多，10 分钟后再试', { code: 'too_many_failures' })
+    r.headers.set('Retry-After', '600')
+    return r
+  }
+  if (auth.error) return fail(401, 'authentication_error', '付费 key 无效或已吊销')
+  const acc = auth.acc
+  if (path === '/api/v1/key') {
+    if (request.method !== 'GET') return fail(405, 'invalid_request', '只接受 GET')
+    return jsonResponse(200, { ...billing.summary(acc), model: billing.model, active_requests: billing.activeCount(acc), max_concurrent: billing.perKey }, API_CORS)
+  }
+  if (path === '/api/v1/models') {
+    if (request.method !== 'GET') return fail(405, 'invalid_request', '只接受 GET')
+    return jsonResponse(200, { object: 'list', data: [{ id: billing.model, object: 'model', owned_by: 'freechat' }] }, API_CORS)
+  }
+  if (path !== '/api/v1/chat/completions') return fail(404, 'not_found', `${url.pathname} 不存在；可用的是 /v1/chat/completions、/v1/models 和 /v1/key`)
+  if (request.method !== 'POST') return fail(405, 'invalid_request', '只接受 POST')
+  const raw = await request.text()
+  if (raw.length > MAX_CHAT_BODY) return fail(413, 'invalid_request', '请求体太大')
+  let body
+  try {
+    body = JSON.parse(raw)
+  } catch {
+    return fail(400, 'invalid_request', '请求体不是合法的 JSON')
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.messages)) {
+    return fail(400, 'invalid_request', '缺少 messages 数组')
+  }
+  const clean = sanitizeApiBody(body)
+  if (clean.error) return fail(400, 'invalid_request', clean.error)
+  const headers = new Headers({ 'Content-Type': 'application/json', 'Accept-Encoding': 'identity' })
+  const accept = request.headers.get('Accept')
+  if (accept) headers.set('Accept', accept)
+  const upstreamKey = request.headers.get('X-FC-Upstream-Key') || (config.apiKey ? `Bearer ${config.apiKey}` : '')
+  if (upstreamKey) headers.set('Authorization', upstreamKey)
+  if (config.trustProxy) {
+    const ip = clientIp(request, config)
+    if (ip) headers.set('X-Real-IP', ip)
+  }
+  return runPaid(request, clean.body, acc, billing, `${upstream}/v1/chat/completions`, headers, API_CORS)
+}
+
+/** 付费请求的公共部分：余额/周卡检查、并发名额、计量、扣费 */
+async function runPaid(request, body, acc, billing, upstreamUrl, headers, cors) {
+  const fail = (status, type, code, message) => jsonResponse(status, { error: { type, code, message } }, cors)
+  const can = billing.canStart(acc)
+  if (!can.ok) return fail(402, 'insufficient_quota', 'insufficient_balance', '付费 key 余额不足、周卡也不在有效期内：请充值或续周卡')
+  const slot = billing.acquire(acc)
+  if (slot.error) {
+    const r = slot.error === 'key'
+      ? fail(429, 'rate_limit_error', 'concurrency_limit', `每个付费 key 同时最多 ${billing.perKey} 个请求，等前面的跑完`)
+      : fail(429, 'rate_limit_error', 'busy', '去审查版现在请求太多，稍后再试')
+    r.headers.set('Retry-After', '5')
+    return r
+  }
+  // 上游请求用自己的中止信号：按量计费时调用方断开后还要再读一会儿拿 usage（meterBody 的 drainMs）
+  const upstreamAbort = new AbortController()
+  let responded = false
+  if (request.signal) {
+    request.signal.addEventListener('abort', () => {
+      if (!responded) upstreamAbort.abort()
+    }, { once: true })
+  }
+  body.model = billing.model
+  if (!can.plan) {
+    // 按量：输出上限不超过余额够买的 token 数
+    const cap = billing.maxOutput(acc)
+    for (const k of ['max_tokens', 'max_completion_tokens']) if (body[k] != null) body[k] = Math.min(Number(body[k]) || cap, cap)
+    if (body.max_tokens == null && body.max_completion_tokens == null) body.max_tokens = cap
+  }
+  // 计量要 usage：流式请求替调用方打开 include_usage，它自己没要的话再把那个事件去掉
+  const stream = body.stream === true
+  const strip = stream && !(body.stream_options && body.stream_options.include_usage)
+  if (stream) body.stream_options = { include_usage: true }
+  const promptChars = estimateChars(body.messages)
+  headers.set('Accept-Encoding', 'identity')
+  let res
+  try {
+    res = await fetchUpstream(upstreamUrl, { method: 'POST', headers, body: JSON.stringify(body), signal: upstreamAbort.signal }, request)
+  } catch (err) {
+    slot.release()
+    return fail(502, 'upstream_unreachable', 'upstream_unreachable', describeError(err))
+  }
+  responded = true
+  if (request.signal && request.signal.aborted) {
+    upstreamAbort.abort()
+    slot.release()
+    return fail(499, 'client_closed', 'client_closed', '调用方已断开')
+  }
+  const out = buildUpstreamResponse(res, cors)
+  if (!out.body || out.status < 200 || out.status >= 300) {
+    slot.release()
+    return out
+  }
+  const metered = meterBody(out.body, {
+    stream,
+    strip,
+    drainMs: can.plan ? 0 : 10_000,
+    abort: () => upstreamAbort.abort(),
+    onEnd(usage, deltas) {
+      slot.release()
+      // 没拿到 usage（调用方中途断开）：输入按字数估（约 3 字 1 token），输出按收到的片段数（每段至少 1 token）
+      if (usage) billing.charge(acc, usage, can.plan, false)
+      else billing.charge(acc, { prompt: Math.ceil(promptChars / 3), cached: 0, completion: deltas }, can.plan, true)
+    },
+  })
+  return new Response(metered, { status: out.status, statusText: out.statusText, headers: out.headers })
+}
+
+/** 消息里的文字长度（图片按 3000 字算），只在拿不到 usage 时用来估输入 token */
+function estimateChars(messages) {
+  let n = 0
+  for (const m of messages || []) {
+    if (typeof m.content === 'string') n += m.content.length
+    else if (Array.isArray(m.content)) for (const p of m.content) n += p && p.type === 'text' ? String(p.text || '').length : 3000
+  }
+  return n
+}
+
+async function handlePay(request, path, config, billing, cors) {
+  const res = (status, payload) => {
+    const r = jsonResponse(status, payload, cors)
+    r.headers.set('Cache-Control', 'no-store')
+    return r
+  }
+  const fail = (status, code, message) => res(status, { error: { type: 'pay_error', code, message } })
+  // 微信支付结果通知：服务器对服务器，不看 Origin，只认签名（billing → wxpay.verifyNotify）
+  if (path === '/pay/notify') {
+    if (request.method !== 'POST') return new Response('', { status: 405 })
+    const text = (await request.text()).slice(0, 16 * 1024)
+    const ok = billing.handleNotify(text)
+    return new Response(ok ? NOTIFY_OK : NOTIFY_FAIL, { status: 200, headers: { 'Content-Type': 'text/xml; charset=utf-8' } })
+  }
+  if (path === '/pay/products') {
+    if (request.method !== 'GET') return fail(405, 'method', '只接受 GET')
+    return res(200, await billing.products())
+  }
+  const ip = clientIp(request, config)
+  const paidKey = request.headers.get('X-FC-Paid-Key')
+  if (path === '/pay/account') {
+    if (request.method !== 'GET') return fail(405, 'method', '只接受 GET')
+    const auth = billing.authenticate(paidKey, ip)
+    if (auth.error) return fail(auth.error === 'too_many_failures' ? 429 : 401, 'paid_key_invalid', '付费 key 无效或已吊销')
+    return res(200, { ...billing.summary(auth.acc), model: billing.model, max_concurrent: billing.perKey })
+  }
+  if (request.method !== 'POST') return fail(405, 'method', '只接受 POST')
+  let body = null
+  try {
+    body = JSON.parse((await request.text()).slice(0, 4096))
+  } catch {
+    // 下面按缺字段处理
+  }
+  if (!body || typeof body !== 'object') return fail(400, 'bad_request', '请求体不是合法的 JSON')
+  if (path === '/pay/order') {
+    if (config.requireToken) {
+      const code = await getGuard(config).check(request.headers.get('X-FC-Token'), ip)
+      if (code) return fail(401, code, '需要先通过人机校验（刷新页面会自动重做）')
+    }
+    let acc = null
+    if (paidKey) {
+      const auth = billing.authenticate(paidKey, ip)
+      if (auth.error) return fail(401, 'paid_key_invalid', '要续费的付费 key 无效或已吊销')
+      acc = auth.acc
+    }
+    const r = await billing.createOrder({ kind: body.kind, usd: body.usd, acc, ip })
+    if (r.error) return fail(r.status || 400, r.error, r.message)
+    return res(200, { ...r, qr_svg: qrSvg(r.code_url) })
+  }
+  if (path === '/pay/status') {
+    const r = await billing.orderStatus(body.order_id, body.order_token)
+    if (r.error) return fail(r.status || 400, r.error, r.message)
+    return res(200, r)
+  }
+  return fail(404, 'not_found', '没有这个地址')
+}
+
+const NOTIFY_OK = '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>'
+const NOTIFY_FAIL = '<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[FAIL]]></return_msg></xml>'
 
 async function handleKeyedApi(request, path, url, config, store, upstream) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: API_CORS })

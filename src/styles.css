@@ -1123,6 +1123,121 @@ html[data-font-size='lg'] {
   color: var(--color-ink);
   user-select: all;
 }
+.paid-prices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+.paid-price {
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+}
+.paid-price__name {
+  font-size: 12px;
+  color: var(--color-muted);
+}
+.paid-price__value {
+  margin-top: 2px;
+  font-size: 14px;
+  color: var(--color-ink);
+}
+.paid-price__note {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+.paid-buy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.paid-buy .settings-btn {
+  gap: 6px;
+}
+.paid-order {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.paid-qr {
+  flex: none;
+  width: 168px;
+  height: 168px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: #fff;
+  image-rendering: pixelated;
+}
+.paid-wait {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+.paid-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12.5px;
+  outline: none;
+}
+.paid-input:focus {
+  border-color: var(--color-faint);
+}
+.composer__tools {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.composer__tools::-webkit-scrollbar {
+  display: none;
+}
+.composer__tools > * {
+  flex: none;
+}
+.composer__tools .tag {
+  white-space: nowrap;
+}
+.composer__send {
+  flex: none;
+}
+@media (max-width: 480px) {
+  .composer__tools .tag-state {
+    display: none;
+  }
+}
+@media (max-width: 400px) {
+  html:not([data-ui='terminal']) .composer__tools {
+    gap: 2px;
+  }
+  html:not([data-ui='terminal']) .composer__tools .tag {
+    padding-left: 7px;
+    padding-right: 7px;
+  }
+  html:not([data-ui='terminal']) .composer__tools .btn-icon {
+    width: 30px;
+  }
+}
+.tag--paid {
+  color: var(--color-ink);
+  border-color: var(--color-ink);
+}
+@media (max-width: 480px) {
+  .paid-order {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .paid-qr {
+    width: 200px;
+    height: 200px;
+  }
+}
 .settings-btn {
   height: 32px;
   padding: 0 11px;

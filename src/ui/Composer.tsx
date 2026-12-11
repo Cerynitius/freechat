@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Image as ImageIcon, Paperclip, PaperPlaneRight, PencilSimple, Stop, Wrench, X } from '@phosphor-icons/react'
+import { Image as ImageIcon, Paperclip, PaperPlaneRight, PencilSimple, Stop, Wrench, X, LockOpen } from '@phosphor-icons/react'
 import { useApp } from '@/state/store'
 import { EffortPicker } from './EffortPicker'
 import { formatSize, type Attachment } from '@/lib/attachments'
@@ -51,6 +51,9 @@ export function Composer({
   const imageRef = useRef<HTMLInputElement | null>(null)
   const [focused, setFocused] = useState(false)
   const terminal = useApp((s) => s.settings.uiStyle) === 'terminal'
+  const paidKey = useApp((s) => s.settings.paidKey)
+  const uncensored = useApp((s) => s.settings.uncensored)
+  const updateSettings = useApp((s) => s.updateSettings)
 
   // 自增高
   useEffect(() => {
@@ -228,8 +231,20 @@ export function Composer({
                 title="工具：搜索网页、抓网页、读附件、认字"
               >
                 <Wrench size={11} weight="bold" />
-                工具 · {toolsEnabled ? '开' : '关'}
+                工具<span className="tag-state"> · {toolsEnabled ? '开' : '关'}</span>
               </button>
+              {paidKey ? (
+                <button
+                  type="button"
+                  className={`tag cursor-pointer normal-case ${uncensored ? 'tag--paid' : 'text-faint'}`}
+                  onClick={() => updateSettings({ uncensored: !uncensored })}
+                  aria-pressed={uncensored}
+                  title="去审查版（付费）：在设置 → 去审查版里管理"
+                >
+                  <LockOpen size={11} weight="bold" />
+                  去审查<span className="tag-state"> · {uncensored ? '开' : '关'}</span>
+                </button>
+              ) : null}
             </div>
             {/* 终端风格才显示：按键提示，和开关在同一行 */}
             <div className="composer__hint">

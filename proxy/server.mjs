@@ -15,6 +15,9 @@ import { readFileSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import { DEFAULT_UPSTREAM, handleRequest } from './handler.js'
 import { createKeyStore } from './keystore.mjs'
+import { createBilling } from './billing.mjs'
+import { createWxPay } from './wxpay.mjs'
+import { timingSafeEqual } from 'node:crypto'
 
 const argv = process.argv.slice(2)
 
@@ -77,6 +80,76 @@ if (String(process.env.FC_KEYS_FILE || '').trim()) {
     )
   })
   console.log(`[proxy] API key 库：已有 ${env.FC_KEY_STORE.count()} 个，单 key 并发 ${env.FC_KEY_STORE.maxConcurrent}`)
+}
+
+// 去审查付费版（FC_PAID_FILE 有值才开）。在线支付另要 FC_PAY_ENABLED=1 和商户 APIv2 key 文件（root 0600，LoadCredential）。
+let adminToken = ''
+if (String(process.env.FC_PAID_FILE || '').trim()) {
+  const read = (name) => {
+    const f = String(process.env[name] || '').trim()
+    return f ? readFileSync(f, 'utf8').trim() : ''
+  }
+  let wxpay = null
+  if (/^(1|true|yes|on)$/i.test(String(process.env.FC_PAY_ENABLED || ''))) {
+    wxpay = createWxPay({
+      appid: String(process.env.FC_WXPAY_APPID || '').trim(),
+      mchid: String(process.env.FC_WXPAY_MCHID || '').trim(),
+      key: read('FC_WXPAY_KEY_FILE'),
+      notifyUrl: String(process.env.FC_WXPAY_NOTIFY_URL || '').trim(),
+      ip: String(process.env.FC_WXPAY_SERVER_IP || '').trim(),
+    })
+  }
+  env.FC_BILLING = await createBilling(process.env.FC_PAID_FILE.trim(), {
+    pepper: read('FC_KEY_PEPPER_FILE'),
+    wxpay,
+    perKey: process.env.FC_PAID_CONCURRENCY || 4,
+    globalMax: process.env.FC_PAID_GLOBAL || 48,
+    weekFen: process.env.FC_PAID_WEEK_FEN || 2000,
+    usdCny: process.env.FC_USD_CNY || 7.2,
+  })
+  // 站长管理口（keys-admin.mjs paid …）：只收本机直连（没有 nginx 加的 X-Real-IP）+ 管理口令
+  adminToken = read('FC_ADMIN_TOKEN_FILE')
+  const flush = () => env.FC_BILLING.flush().finally(() => process.exit(0))
+  process.on('SIGTERM', flush)
+  process.on('SIGINT', flush)
+  console.log(`[proxy] 去审查付费版：已开，在线支付${wxpay ? '已开' : '未开'}，管理口${adminToken.length >= 32 ? '已开' : '未开'}`)
+}
+
+async function handleAdmin(req, res) {
+  const send = (status, obj) => {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+    res.end(JSON.stringify(obj))
+  }
+  const remote = req.socket.remoteAddress || ''
+  const local = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1'
+  const given = Buffer.from(String(req.headers['x-fc-admin'] || ''))
+  const want = Buffer.from(adminToken)
+  if (!env.FC_BILLING || adminToken.length < 32 || !local || req.headers['x-real-ip'] || req.headers['x-forwarded-for'] ||
+      given.length !== want.length || !timingSafeEqual(given, want)) return send(404, { error: 'not found' })
+  let body = {}
+  if (req.method === 'POST') {
+    let raw = ''
+    for await (const c of req) if ((raw += c).length > 4096) return send(413, { error: 'too large' })
+    try {
+      body = JSON.parse(raw || '{}')
+    } catch {
+      return send(400, { error: 'bad json' })
+    }
+  }
+  const b = env.FC_BILLING
+  const amounts = { weeks: Math.max(0, Number(body.weeks) || 0), usd: Math.max(0, Number(body.usd) || 0) }
+  const op = req.url.replace(/\?.*$/, '')
+  if (op === '/__admin/paid/list') return send(200, b.list())
+  if (op === '/__admin/paid/orders') return send(200, b.orders())
+  if (op === '/__admin/paid/issue' && req.method === 'POST') return send(200, await b.adminIssue({ ...amounts, note: body.note }))
+  if (op === '/__admin/paid/grant' && req.method === 'POST') {
+    const r = await b.adminGrant(String(body.id || ''), amounts)
+    return r ? send(200, r) : send(404, { error: `no key ${body.id}` })
+  }
+  if (op === '/__admin/paid/revoke' && req.method === 'POST') {
+    return (await b.adminRevoke(String(body.id || ''))) ? send(200, { revoked: body.id }) : send(404, { error: `no key ${body.id}` })
+  }
+  return send(404, { error: 'not found' })
 }
 
 /**
@@ -151,6 +224,13 @@ async function sendWebResponse(res, response, abort) {
 
 const server = createServer((req, res) => {
   ;(async () => {
+    if (String(req.url || '').startsWith('/__admin/')) {
+      return handleAdmin(req, res).catch((err) => {
+        console.error('[proxy] 管理口出错：', err)
+        if (!res.headersSent) res.writeHead(500)
+        res.end()
+      })
+    }
     try {
       const controller = new AbortController()
       const abort = () => controller.abort()

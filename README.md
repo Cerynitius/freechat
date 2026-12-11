@@ -459,6 +459,15 @@ curl https://freechat.truthailabs.com/v1/chat/completions \
 - At most 2 requests in flight across all API keys together; more get 429.
 - At most 2 keys per network every 3 hours.
 
+### Uncensored version (paid)
+
+`qwen4-35b-uncsr` is the same Qwen4-35B with refusals removed. It is paid, and works in web chat and over the API. Buy it under Settings → 去审查版 (WeChat Pay QR code); the paid key (`fcp-…`) is created after payment and kept only in your browser.
+
+- Weekly pass: ¥20 for 7 days, unmetered, at most 4 requests in flight per key.
+- Pay as you go, per million tokens: input $0.60, cached input $0.03, output $3.60. Top-ups are paid in CNY at the day's USD rate. A weekly pass and a balance can be held together; the balance is used once the pass expires.
+- Web chat: with a paid key saved, the 去审查 switch under the input box sends the chat to the uncensored model.
+- API: same base URLs as above, with `Authorization: Bearer fcp-…`; the model is always `qwen4-35b-uncsr`. `GET /v1/key` returns the pass expiry, balance and usage. Without a pass and with no balance left, requests get 402.
+
 ## Deployment
 
 ### GitHub Pages

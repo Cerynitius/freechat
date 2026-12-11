@@ -10,6 +10,8 @@ export const DEFAULT_SETTINGS: Settings = {
   sendKey: 'enter',
   instructions: '',
   exportReasoning: false,
+  paidKey: '',
+  uncensored: false,
 }
 
 export const settingsSlice = (set: AppSet): SettingsSlice => ({

@@ -8,6 +8,7 @@ import { backupFileName, download, formatBytes, makeBackup, parseBackup } from '
 import { clearDrafts } from '@/lib/storage'
 import type { FontSize, SendKey, ThemeMode, UiStyle } from '@/state/types'
 import { ApiKeyPanel } from './ApiKeyPanel'
+import { PaidPanel } from './PaidPanel'
 import { SHORTCUTS, modKey } from './shortcuts'
 
 /** 自定义指令的长度上限 —— 它每一轮都会发给模型，太长就是在烧上下文 */
@@ -75,7 +76,7 @@ export function SettingsDialog(): React.ReactElement | null {
   const [info, setInfo] = useState<StorageInfo | null>(null)
   const [instructions, setInstructions] = useState(settings.instructions)
   const [confirmClear, setConfirmClear] = useState(false)
-  const [tab, setTab] = useState<'general' | 'api'>('general')
+  const [tab, setTab] = useState<'general' | 'api' | 'paid'>('general')
   const fileRef = useRef<HTMLInputElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
 
@@ -191,6 +192,7 @@ export function SettingsDialog(): React.ReactElement | null {
             [
               ['general', '通用'],
               ['api', 'API Key'],
+              ['paid', '去审查版'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -209,6 +211,8 @@ export function SettingsDialog(): React.ReactElement | null {
         <div className="dialog__body">
           {tab === 'api' ? (
             <ApiKeyPanel />
+          ) : tab === 'paid' ? (
+            <PaidPanel />
           ) : (
           <>
           <section>

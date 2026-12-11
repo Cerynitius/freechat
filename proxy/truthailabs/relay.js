@@ -19,12 +19,12 @@ export const ORIGIN_PORT = 1920
 /** 发给源站的 Host：让 nginx 选中只含 Free Chat 路径的 fcapi server（按 IP 连、不带 SNI 时默认会落到整台 :1920 的 server） */
 const ORIGIN_NAME = 'fcapi.ruixiuzhang.com'
 /** 网页聊天这条转发只放行这些路径 */
-const SITE_PATHS = [/^\/freechat\/v1\/chat\/completions$/, /^\/freechat\/tools\/[A-Za-z0-9_-]+$/, /^\/freechat\/keys$/, /^\/freechat\/api\/v1\/[A-Za-z0-9/_-]+$/]
+const SITE_PATHS = [/^\/freechat\/v1\/chat\/completions$/, /^\/freechat\/tools\/[A-Za-z0-9_-]+$/, /^\/freechat\/keys$/, /^\/freechat\/api\/v1\/[A-Za-z0-9/_-]+$/, /^\/freechat\/pay\/(products|order|status|account|notify)$/]
 const MAX_BODY = 32 * 1024 * 1024
 const IDLE_MS = 60_000
 const MAX_IDLE = 8
 const PASS_HEADERS = ['authorization', 'content-type', 'accept']
-const SITE_PASS_HEADERS = ['authorization', 'origin', 'content-type', 'accept', 'x-fc-token', 'access-control-request-method', 'access-control-request-headers']
+const SITE_PASS_HEADERS = ['authorization', 'origin', 'content-type', 'accept', 'x-fc-token', 'x-fc-paid-key', 'access-control-request-method', 'access-control-request-headers']
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
