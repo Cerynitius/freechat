@@ -917,6 +917,20 @@
         opt(PAID_MODEL, paid ? t('modelHintPaid') : t('modelHintLocked'), !paid),
       )
       document.body.append(menu)
+      // 有付费 key：菜单里直接显示周卡到期和余额
+      if (paid) {
+        const hint = menu.querySelectorAll('.fc-opt-h')[1]
+        fetch(`${PAY}/account`, { headers: { 'X-FC-Paid-Key': paidKey() }, cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((a) => {
+            if (!a || !hint || !hint.isConnected) return
+            const short = (iso) => new Date(iso).toLocaleString(zh() ? 'zh-CN' : 'en-US', { hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+            const plan = a.plan_until && new Date(a.plan_until) > new Date() ? t('planUntil', { d: short(a.plan_until) }) : t('noPlan')
+            hint.textContent = `${plan} · ${t('balance', { b: usd(a.balance_usd) })}`
+            place()
+          })
+          .catch(() => {})
+      }
       b.setAttribute('aria-expanded', 'true')
       place()
       document.addEventListener('mousedown', outside, true)

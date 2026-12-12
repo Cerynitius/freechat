@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CaretDown, Check } from '@phosphor-icons/react'
 import { useMenuPosition } from './popover'
 import { useApp } from '@/state/store'
+import { day, getAccount, money, type Account } from '@/lib/paid'
 
 const FREE_MODEL = 'qwen4-35b'
 const PAID_MODEL = 'qwen4-35b-uncsr'
@@ -20,6 +21,24 @@ export function ModelPicker(): React.ReactElement {
   const updateSettings = useApp((s) => s.updateSettings)
   const paid = Boolean(paidKey)
   const current = paid && uncensored ? PAID_MODEL : FREE_MODEL
+  // 有付费 key：打开菜单时查一次周卡和余额，显示在去审查版那一项下面
+  const [acc, setAcc] = useState<Account | null>(null)
+  useEffect(() => {
+    if (!open || !paidKey) return
+    let stop = false
+    getAccount(paidKey).then(
+      (a) => {
+        if (!stop) setAcc(a === 'invalid' ? null : a)
+      },
+      () => {},
+    )
+    return () => {
+      stop = true
+    }
+  }, [open, paidKey])
+  const accLine = acc
+    ? `${acc.plan_until ? `周卡到 ${day(acc.plan_until)}` : '没有周卡'} · 余额 ${money(acc.balance_usd)}`
+    : '去审查版，付费'
 
   useEffect(() => {
     if (!open) return
@@ -41,7 +60,7 @@ export function ModelPicker(): React.ReactElement {
     { value: FREE_MODEL, hint: '免费', disabled: false },
     {
       value: PAID_MODEL,
-      hint: paid ? '去审查版，付费' : '去审查版，付费或领取赠金后可选（设置 → 去审查版）',
+      hint: paid ? accLine : '去审查版，付费或领取赠金后可选（设置 → 去审查版）',
       disabled: !paid,
     },
   ]

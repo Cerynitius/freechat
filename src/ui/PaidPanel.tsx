@@ -4,6 +4,8 @@ import {
   claimBonus,
   closeOrder,
   createOrder,
+  day,
+  money,
   getAccount,
   getProducts,
   loadOrder,
@@ -21,10 +23,8 @@ import { useApp } from '@/state/store'
 const DEFAULT_BASE = 'https://freechat.truthailabs.com/v1'
 const DIRECT_BASE = 'https://fcapi.ruixiuzhang.com:1920/freechat/api/v1'
 
-const money = (usd: number): string => `$${usd.toFixed(usd !== 0 && Math.abs(usd) < 0.01 ? 4 : 2)}`
 const yuan = (cny: number): string => `¥${cny.toFixed(2)}`
 const mask = (key: string): string => `${key.slice(0, 8)}${'•'.repeat(12)}${key.slice(-4)}`
-const day = (iso: string): string => new Date(iso).toLocaleString('zh-CN', { hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const tokens = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n))
 
 /**

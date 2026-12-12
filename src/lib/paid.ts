@@ -81,6 +81,10 @@ export async function getProducts(): Promise<Products> {
   return json<Products>(await fetchEndpoint('/pay/products', { cache: 'no-store' }))
 }
 
+export const money = (usd: number): string => `$${usd.toFixed(usd !== 0 && Math.abs(usd) < 0.01 ? 4 : 2)}`
+export const day = (iso: string): string =>
+  new Date(iso).toLocaleString('zh-CN', { hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+
 export async function getAccount(key: string): Promise<Account | 'invalid'> {
   const res = await fetchEndpoint('/pay/account', { headers: { 'X-FC-Paid-Key': key }, cache: 'no-store' })
   if (res.status === 401) return 'invalid'
