@@ -5,6 +5,7 @@ import { applyTheme } from '@/lib/theme'
 import { addFile, describeAttachment, removeAttachment, type Attachment } from '@/lib/attachments'
 import { loadDraft, saveDraft } from '@/lib/storage'
 import { Composer } from '@/ui/Composer'
+import { Announce } from '@/ui/Announce'
 import { SettingsDialog } from '@/ui/SettingsDialog'
 import { useGlobalShortcuts } from '@/ui/shortcuts'
 import { EmptyState } from '@/ui/EmptyState'
@@ -293,6 +294,7 @@ export function App(): React.ReactElement {
       </main>
 
       <SettingsDialog />
+      <Announce />
       <Toast />
       {dragging && (
         <div className="drop-overlay" aria-hidden="true">

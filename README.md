@@ -467,6 +467,7 @@ curl https://freechat.truthailabs.com/v1/chat/completions \
 - Free credit: claim ¥5 once on the same tab (converted to USD at the day's rate and added to the balance); once per key and once per network every 7 days.
 - Pay as you go, per million tokens: input $0.60, cached input $0.03, output $3.60. Top-ups are paid in CNY at the day's USD rate. A weekly pass and a balance can be held together; the balance is used once the pass expires.
 - Web chat: the model picker under the input box always lists `qwen4-35b-uncsr`; it is greyed out until a paid key is saved, then choosing it sends the chat to the uncensored model. With a key saved, the menu shows the pass expiry and balance under that entry.
+- Launch notice: visitors without a paid key see a one-time "uncensored model is live" dialog on page load; "Try it" opens Settings → Uncensored. Once closed it does not show again in that browser.
 - API: same base URLs as above, with `Authorization: Bearer fcp-…`; the model is always `qwen4-35b-uncsr`. `GET /v1/key` returns the pass expiry, balance and usage. Without a pass and with no balance left, requests get 402.
 
 ## Deployment

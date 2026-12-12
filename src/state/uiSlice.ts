@@ -10,6 +10,9 @@ export const uiSlice = (set: AppSet): UiSlice => ({
   settingsOpen: false,
   searchFocusTick: 0,
   setSettingsOpen: (v) => set({ settingsOpen: v }),
+  settingsTabReq: null,
+  openSettings: (tab) => set({ settingsOpen: true, settingsTabReq: tab }),
+  clearSettingsTabReq: () => set({ settingsTabReq: null }),
   focusSearch: () =>
     set((s) => ({ searchFocusTick: s.searchFocusTick + 1, sidebarOpen: true, sidebarCollapsed: false })),
 

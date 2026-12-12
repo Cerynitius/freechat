@@ -933,6 +933,9 @@ html[data-font-size='lg'] {
   outline: none;
   animation: dialog-rise 0.22s var(--ease-out-expo);
 }
+.dialog--notice {
+  max-width: 420px;
+}
 .dialog__head {
   display: flex;
   align-items: center;

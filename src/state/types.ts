@@ -229,6 +229,10 @@ export interface UiSlice {
   /** 侧边栏搜索框要不要拿焦点（Ctrl+K 递增这个数） */
   searchFocusTick: number
   setSettingsOpen: (v: boolean) => void
+  /** 设置面板打开时要切到的页签（打开后清掉） */
+  settingsTabReq: 'general' | 'api' | 'paid' | null
+  openSettings: (tab: 'general' | 'api' | 'paid') => void
+  clearSettingsTabReq: () => void
   focusSearch: () => void
   setSidebarOpen: (v: boolean) => void
   setSidebarCollapsed: (v: boolean) => void

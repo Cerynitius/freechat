@@ -88,6 +88,11 @@ export function SettingsDialog(): React.ReactElement | null {
 
   useEffect(() => {
     if (!open) return
+    const req = useApp.getState().settingsTabReq
+    if (req) {
+      setTab(req)
+      useApp.getState().clearSettingsTabReq()
+    }
     setInstructions(useApp.getState().settings.instructions)
     setConfirmClear(false)
     refreshInfo()

@@ -56,6 +56,14 @@
     failRevoke: ['吊销失败', 'Revoke failed'],
     verifying: ['人机校验中…', 'Checking you are human…'],
     paidTab: ['去审查版', 'Uncensored'],
+    noticeTitle: ['去审查版上线了', 'Uncensored model is live'],
+    noticeBody: [
+      '{m}：同一个 Qwen4-35B 去掉拒答后的版本，网页聊天和 API 都能用。周卡 ¥{w} / 7 天不限量，也可以按量充值。{b}欢迎试用。',
+      '{m}: the same Qwen4-35B with refusals removed, for web chat and the API. Weekly pass ¥{w} for 7 days unlimited, or pay as you go. {b}Give it a try.',
+    ],
+    noticeBonus: ['新用户可以免费领 ¥{c} 赠金，', 'New users get a free ¥{c} credit. '],
+    noticeOk: ['知道了', 'Got it'],
+    noticeTry: ['去试用', 'Try it'],
     paidIntro: [
       '去审查版是同一个 Qwen4-35B 去掉拒答后的版本（qwen4-35b-uncsr），网页聊天和 API 都能用，付费使用。两种方式可以叠加：周卡期内不计量，周卡到期后按量从余额里扣。',
       'The uncensored version is the same Qwen4-35B with refusals removed (qwen4-35b-uncsr). It is paid and works in web chat and over the API. The two options stack: a weekly pass is unmetered, and once it ends usage is charged to your balance.',
@@ -119,6 +127,8 @@
   }
 
   const css = `
+.fc-notice-body{padding-top:12px}.fc-notice-btns{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+@media (min-width:641px){.dialog.fc-notice{max-width:420px}}
 .fc-tabs{display:flex;gap:4px;padding:8px 20px 0;border-bottom:1px solid var(--color-line)}
 .fc-tab{position:relative;padding:6px 10px 9px;font-size:13px;color:var(--color-muted);background:none;border:0;cursor:pointer}
 .fc-tab:hover,.fc-tab.is-on{color:var(--color-ink)}
@@ -861,6 +871,7 @@
     return n
   }
   const CARET = 'M216.49,104.49l-80,80a12,12,0,0,1-17,0l-80-80a12,12,0,0,1,17-17L128,159l71.51-71.52a12,12,0,0,1,17,17Z'
+  const XMARK = 'M208.49,191.51a12,12,0,0,1-17,17L128,145,64.49,208.49a12,12,0,0,1-17-17L111,128,47.51,64.49a12,12,0,0,1,17-17L128,111l63.51-63.52a12,12,0,0,1,17,17L145,128Z'
   const CHECK = 'M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z'
   function modelPicker() {
     const wrap = el('div', { class: 'fc-model', style: 'flex:none' })
@@ -986,6 +997,79 @@
     tabs.append(mk('general', t('general')), mk('api', 'API Key'), mk('paid', t('paidTab')))
     head.after(tabs)
     dialog.append(api, paidRoot)
+    if (wantPaidTab) {
+      wantPaidTab = false
+      tabs.querySelector('[data-id="paid"]').click()
+    }
+  }
+
+  // 打开页面时弹一次「去审查版上线了」：没有付费 key、没看过、在线支付开着才弹；点「去试用」打开设置 → 去审查版
+  const SEEN = 'freechat.notice.uncsr'
+  let wantPaidTab = false
+  async function notice() {
+    if (paidKey() || localStorage.getItem(SEEN)) return
+    let p
+    try {
+      p = await (await fetch(`${PAY}/products`, { cache: 'no-store' })).json()
+    } catch {
+      return
+    }
+    if (!p || !p.pay_enabled || localStorage.getItem(SEEN)) return
+    let layer
+    const close = () => {
+      localStorage.setItem(SEEN, '1')
+      layer.remove()
+      document.removeEventListener('keydown', esc, true)
+    }
+    const esc = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        close()
+      }
+    }
+    const body = t('noticeBody', { m: p.model, w: p.week.cny, b: p.bonus ? t('noticeBonus', { c: p.bonus.cny }) : '' })
+    layer = el(
+      'div',
+      { class: 'dialog-layer', on: { mousedown: (e) => e.target === layer && close() } },
+      el(
+        'div',
+        { class: 'dialog fc-notice', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('noticeTitle') },
+        el(
+          'div',
+          { class: 'dialog__head' },
+          el('h2', { class: 'font-serif text-[18px] text-ink' }, t('noticeTitle')),
+          el('button', { type: 'button', class: 'btn btn-ghost btn-icon', 'aria-label': 'close', on: { click: close } }, icon(XMARK, 16)),
+        ),
+        el(
+          'div',
+          { class: 'dialog__body fc-notice-body' },
+          el('p', { class: 'fc-p' }, body),
+          el(
+            'div',
+            { class: 'fc-notice-btns' },
+            el('button', { type: 'button', class: 'btn btn-ghost settings-btn', on: { click: close } }, t('noticeOk')),
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-primary settings-btn',
+                on: {
+                  click: () => {
+                    close()
+                    wantPaidTab = true
+                    // 用站点自己的快捷键打开设置；弹窗出来后 enhance() 切到去审查版
+                    window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', ctrlKey: true, bubbles: true }))
+                  },
+                },
+              },
+              t('noticeTry'),
+            ),
+          ),
+        ),
+      ),
+    )
+    document.body.append(layer)
+    document.addEventListener('keydown', esc, true)
   }
 
   function scan() {
@@ -1000,4 +1084,5 @@
   document.head.append(el('style', null, css))
   new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true })
   scan()
+  notice()
 })()
