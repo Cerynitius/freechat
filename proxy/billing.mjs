@@ -436,12 +436,17 @@ export async function createBilling(file, opts = {}) {
       if (acc && acc.bonusAt) return { status: 409, error: 'bonus_claimed', message: '这个 key 已经领过赠金了' }
       const now = Date.now()
       data.bonus = (data.bonus || []).filter((b) => now - Date.parse(b.at) < bonusPerIpDays * 86_400_000)
-      const net = netKey(ip)
-      if (data.bonus.some((b) => netKey(b.ip) === net)) {
+      // 赠金的「同一个网络」：IPv4 按 /24（换个相邻地址就能再领），IPv6 按 /64
+      const bonusNet = (x) => {
+        const k = netKey(x)
+        return k.includes(':') ? k : k.replace(/\.\d+$/, '.0/24')
+      }
+      const net = bonusNet(ip)
+      if (data.bonus.some((b) => bonusNet(b.ip) === net)) {
         return { status: 429, error: 'bonus_ip_limit', message: `同一个网络 ${bonusPerIpDays} 天内只能领一次赠金` }
       }
       // IPv6：一个 /48（一个机构 / 一条隧道就能拿到）里最多领几次，免得换 /64 刷
-      if (ip.includes(':') && !net.includes('.')) {
+      if (net.includes(':')) {
         const n48 = netKey(ip, 48)
         if (data.bonus.filter((b) => netKey(b.ip, 48) === n48).length >= bonusPer48) {
           return { status: 429, error: 'bonus_ip_limit', message: `同一个网络 ${bonusPerIpDays} 天内只能领一次赠金` }
