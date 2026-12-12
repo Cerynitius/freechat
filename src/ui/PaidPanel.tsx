@@ -194,7 +194,7 @@ export function PaidPanel(): React.ReactElement {
     <div className="paid-prices">
       <div className="paid-price">
         <div className="paid-price__name">周卡</div>
-        <div className="paid-price__value">{yuan(p?.week.cny ?? 20)} / 7 天</div>
+        <div className="paid-price__value">{yuan(p?.week.cny ?? 30)} / 7 天</div>
         <div className="paid-price__note">不限量，同时最多 {p?.week.max_concurrent ?? 4} 个请求</div>
       </div>
       <div className="paid-price">
@@ -299,7 +299,7 @@ export function PaidPanel(): React.ReactElement {
                 disabled={busy || !p}
                 onClick={() => order?.kind !== 'week' && void buy('week', null)}
               >
-                周卡 {yuan(p?.week.cny ?? 20)}
+                周卡 {yuan(p?.week.cny ?? 30)}
               </button>
               {(p?.topups ?? []).map((t) => {
                 const on = order?.kind === 'topup' && order.usd === t.usd

@@ -31,7 +31,7 @@ export async function createBilling(file, opts = {}) {
     output: Number(opts.priceOutput ?? 3.6),
     cached: Number(opts.priceCached ?? 0.03),
   }
-  const weekFen = Math.round(Number(opts.weekFen ?? 2000)) // 周卡 20 元
+  const weekFen = Math.round(Number(opts.weekFen ?? 3000)) // 周卡 30 元
   const topups = (opts.topups || [1, 5, 10, 20, 50]).map(Number).filter((x) => x > 0 && x <= 500)
   const perKey = Math.max(1, Number(opts.perKey) || 4)
   const globalMax = Math.max(perKey, Number(opts.globalMax) || 48)

@@ -104,7 +104,7 @@ if (String(process.env.FC_PAID_FILE || '').trim()) {
     wxpay,
     perKey: process.env.FC_PAID_CONCURRENCY || 4,
     globalMax: process.env.FC_PAID_GLOBAL || 48,
-    weekFen: process.env.FC_PAID_WEEK_FEN || 2000,
+    weekFen: process.env.FC_PAID_WEEK_FEN || 3000,
     usdCny: process.env.FC_USD_CNY || 7.2,
     // 赠金：FC_BONUS_CNY=0 关掉
     bonusCny: process.env.FC_BONUS_CNY ?? 5,
