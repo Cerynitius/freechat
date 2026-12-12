@@ -36,6 +36,10 @@ export async function createBilling(file, opts = {}) {
   const perKey = Math.max(1, Number(opts.perKey) || 4)
   const globalMax = Math.max(perKey, Number(opts.globalMax) || 48)
   const ordersPerIpHour = Math.max(1, Number(opts.ordersPerIpHour) || 6)
+  // 赠金：点一下领 bonusCny 元（按当天汇率折成美元记进余额）；每个 key 一次，同一网络 bonusPerIpDays 天一次，全站每天最多 bonusGlobalDay 次
+  const bonusCny = Math.max(0, Number(opts.bonusCny ?? 5))
+  const bonusPerIpDays = Math.max(1, Number(opts.bonusPerIpDays) || 7)
+  const bonusGlobalDay = Math.max(1, Number(opts.bonusGlobalDay) || 200)
   const maxFailures = Math.max(1, Number(opts.maxFailures) || 30)
   const rateUrl = opts.rateUrl === undefined ? 'https://open.er-api.com/v6/latest/USD' : opts.rateUrl
   const doFetch = opts.fetchImpl || fetch
@@ -137,6 +141,7 @@ export async function createBilling(file, opts = {}) {
       usage: { requests: acc.uses || 0, input_tokens: acc.inTok || 0, cached_tokens: acc.cachedTok || 0, output_tokens: acc.outTok || 0 },
       spent_usd: Math.round((acc.spent || 0) / 1e3) / 1e6,
       revoked: Boolean(acc.revoked),
+      bonus_claimed: Boolean(acc.bonusAt),
     }
   }
 
@@ -264,7 +269,46 @@ export async function createBilling(file, opts = {}) {
         usd_cny: Math.round(r * 1e4) / 1e4,
         max_concurrent: perKey,
         pay_enabled: Boolean(wx),
+        bonus: bonusCny > 0 ? { cny: bonusCny, usd: Math.floor((bonusCny / r) * 1e4) / 1e4 } : null,
       }
+    },
+
+    /**
+     * 领赠金。acc 有值 → 加到这个 key 上（每个 key 一次）；没有 → 发一个带赠金的新 key（明文只返回这一次）。
+     * 返回 {key, usd, cny, account} 或 {status, error, message}
+     */
+    async claimBonus({ acc, ip }) {
+      if (!(bonusCny > 0)) return { status: 503, error: 'bonus_disabled', message: '赠金活动已结束' }
+      ip = String(ip || '')
+      if (!ip) return { status: 400, error: 'bad_request', message: '认不出来源网络' }
+      // 汇率先取好：下面到 save() 之前都是同步的，同一网络并发点两下也只会领到一次
+      const r = await currentRate()
+      if (acc && acc.bonusAt) return { status: 409, error: 'bonus_claimed', message: '这个 key 已经领过赠金了' }
+      const now = Date.now()
+      data.bonus = (data.bonus || []).filter((b) => now - Date.parse(b.at) < bonusPerIpDays * 86_400_000)
+      if (data.bonus.some((b) => b.ip === ip)) {
+        return { status: 429, error: 'bonus_ip_limit', message: `同一个网络 ${bonusPerIpDays} 天内只能领一次赠金` }
+      }
+      if (data.bonus.filter((b) => now - Date.parse(b.at) < 86_400_000).length >= bonusGlobalDay) {
+        return { status: 429, error: 'bonus_sold_out', message: '今天的赠金已经领完了，明天再来' }
+      }
+      const usd = Math.floor((bonusCny / r) * 1e4) / 1e4
+      let key = null
+      if (!acc) {
+        let h
+        do {
+          key = `fcp-${randomBytes(24).toString('hex')}`
+          h = digest(key)
+        } while (data.accounts[h])
+        acc = newAccount(h, 'bonus')
+      }
+      credit(acc, { usd })
+      acc.bonusAt = new Date(now).toISOString()
+      acc.bonusUsd = usd
+      data.bonus.push({ ip, at: acc.bonusAt, account: acc.id })
+      await save()
+      log(`bonus ¥${bonusCny} ($${usd}) -> ${acc.id}${key ? ' (new key)' : ''}`)
+      return { key, usd, cny: bonusCny, account: summary(acc) }
     },
 
     /**

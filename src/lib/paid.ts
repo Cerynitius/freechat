@@ -15,6 +15,8 @@ export interface Products {
   usd_cny: number
   max_concurrent: number
   pay_enabled: boolean
+  /** 赠金：点一下领 cny 元（折成 usd 美元记进余额）；null = 没有赠金 */
+  bonus: { cny: number; usd: number } | null
 }
 
 export interface Account {
@@ -25,6 +27,7 @@ export interface Account {
   usage: { requests: number; input_tokens: number; cached_tokens: number; output_tokens: number }
   spent_usd: number
   revoked: boolean
+  bonus_claimed: boolean
   max_concurrent: number
 }
 
@@ -97,6 +100,30 @@ export async function createOrder(kind: 'week' | 'topup', usd: number | null, fo
   }
   const o = await json<Omit<Order, 'at' | 'forKey'>>(res)
   return { ...o, at: Date.now(), forKey }
+}
+
+export interface BonusResult {
+  /** 新发的付费 key（之前没有 key 时）；加到已有 key 上时为 null */
+  key: string | null
+  usd: number
+  cny: number
+  account: Account
+}
+
+/** 领赠金：forKey 有值就加到这个 key 上，没有就发一个带赠金的新 key */
+export async function claimBonus(forKey: string): Promise<BonusResult> {
+  const post = (token: string | undefined): Promise<Response> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (token) headers['X-FC-Token'] = token
+    if (forKey) headers['X-FC-Paid-Key'] = forKey
+    return fetchEndpoint('/pay/bonus', { method: 'POST', headers, body: '{}', cache: 'no-store' })
+  }
+  let res = await post(currentToken() || (await refreshToken()) || undefined)
+  if (res.status === 401) {
+    const body = await res.clone().text()
+    if (body.includes('token_')) res = await post((await refreshToken()) || undefined)
+  }
+  return json<BonusResult>(res)
 }
 
 export async function orderStatus(o: Order): Promise<OrderStatus> {

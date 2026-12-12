@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Copy, Eye, EyeSlash, QrCode, X } from '@phosphor-icons/react'
+import { Copy, Eye, EyeSlash, Gift, X } from '@phosphor-icons/react'
 import {
+  claimBonus,
   createOrder,
   getAccount,
   getProducts,
@@ -38,6 +39,9 @@ export function PaidPanel(): React.ReactElement {
   const [shown, setShown] = useState(false)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
+  const [orderError, setOrderError] = useState('')
+  const [pasting, setPasting] = useState(false)
+  const [claiming, setClaiming] = useState(false)
 
   const refreshAccount = useCallback(async (key: string) => {
     if (!key) return setAccount(null)
@@ -108,18 +112,55 @@ export function PaidPanel(): React.ReactElement {
     )
   }
 
-  const buy = async (kind: 'week' | 'topup', usd: number | null): Promise<void> => {
-    setBusy(true)
+  // 本地有 key 就一律给它续费 / 充值（查账户失败也不例外，免得生成新 key 把旧的顶掉）；确认作废了才买新的
+  const usable = Boolean(paidKey) && account !== 'invalid' && !(account && account.revoked)
+
+  const buy = useCallback(
+    async (kind: 'week' | 'topup', usd: number | null): Promise<void> => {
+      setBusy(true)
+      setOrderError('')
+      try {
+        const o = await createOrder(kind, usd, usable ? paidKey : '')
+        saveOrder(o)
+        setOrder(o)
+      } catch (e) {
+        setOrderError(e instanceof Error ? e.message : '下单失败')
+      } finally {
+        setBusy(false)
+      }
+    },
+    [paidKey, usable],
+  )
+
+  // 还没有付费 key：打开就给周卡的二维码（扫码就能买），选别的档位再换
+  const [autoOrdered, setAutoOrdered] = useState(false)
+  useEffect(() => {
+    if (autoOrdered || paidKey || order || !products?.pay_enabled) return
+    setAutoOrdered(true)
+    void buy('week', null)
+  }, [autoOrdered, paidKey, order, products, buy])
+
+  const bonus = async (): Promise<void> => {
+    setClaiming(true)
     try {
-      // 本地有 key 就一律给它续费 / 充值（查账户失败也不例外，免得生成新 key 把旧的顶掉）；确认作废了才买新的
-      const key = paidKey && account !== 'invalid' && !(account && account.revoked) ? paidKey : ''
-      const o = await createOrder(kind, usd, key)
-      saveOrder(o)
-      setOrder(o)
+      const r = await claimBonus(usable ? paidKey : '')
+      if (r.key) {
+        // 新 key：没付的「新 key」订单作废，不然付了会再发一个 key 把这个顶掉
+        if (order && !order.forKey) {
+          saveOrder(null)
+          setOrder(null)
+        }
+        updateSettings({ paidKey: r.key, uncensored: true })
+        setShown(true)
+        pushToast({ text: `已领取 ¥${r.cny} 赠金（${money(r.usd)}）：付费 key 已保存在这个浏览器里，聊天已切到去审查版`, tone: 'ok' })
+      } else {
+        setAccount(r.account)
+        pushToast({ text: `已领取 ¥${r.cny} 赠金（${money(r.usd)}），加到当前 key 上`, tone: 'ok' })
+      }
     } catch (e) {
-      pushToast({ text: e instanceof Error ? e.message : '下单失败', tone: 'error' })
+      pushToast({ text: e instanceof Error ? e.message : '领取失败', tone: 'error' })
     } finally {
-      setBusy(false)
+      setClaiming(false)
     }
   }
 
@@ -134,14 +175,40 @@ export function PaidPanel(): React.ReactElement {
       pushToast({ text: '这个付费 key 无效或已吊销', tone: 'error' })
       return
     }
+    // 粘贴了已有的 key：没付的「新 key」订单作废，免得付了再发一个新 key 把它顶掉
+    if (order && !order.forKey) {
+      saveOrder(null)
+      setOrder(null)
+    }
     updateSettings({ paidKey: key.toLowerCase(), uncensored: true })
     setDraft('')
+    setPasting(false)
     pushToast({ text: '已保存付费 key，聊天已切到去审查版', tone: 'ok' })
   }
 
   const acc = account && account !== 'invalid' ? account : null
   const planOn = Boolean(acc?.plan_until)
   const p = products
+
+  const prices = (
+    <div className="paid-prices">
+      <div className="paid-price">
+        <div className="paid-price__name">周卡</div>
+        <div className="paid-price__value">{yuan(p?.week.cny ?? 20)} / 7 天</div>
+        <div className="paid-price__note">不限量，同时最多 {p?.week.max_concurrent ?? 4} 个请求</div>
+      </div>
+      <div className="paid-price">
+        <div className="paid-price__name">按量（每百万 token）</div>
+        <div className="paid-price__value">
+          输入 {money(p?.price_per_million.input ?? 0.6)} · 输出 {money(p?.price_per_million.output ?? 3.6)}
+        </div>
+        <div className="paid-price__note">
+          缓存命中的输入 {money(p?.price_per_million.cached ?? 0.03)}
+          {p ? `；充值按 1 美元 = ${p.usd_cny.toFixed(4)} 元折算` : ''}
+        </div>
+      </div>
+    </div>
+  )
 
   return (
     <div className="apikey-panel">
@@ -150,160 +217,198 @@ export function PaidPanel(): React.ReactElement {
         <p className="mb-3 text-[12px] leading-[1.6] text-muted">
           {`去审查版是同一个 Qwen4-35B 去掉拒答后的版本（${PAID_MODEL}），网页聊天和 API 都能用，付费使用。两种方式可以叠加：周卡期内不计量，周卡到期后按量从余额里扣。`}
         </p>
-        <div className="paid-prices">
-          <div className="paid-price">
-            <div className="paid-price__name">周卡</div>
-            <div className="paid-price__value">{yuan(p?.week.cny ?? 20)} / 7 天</div>
-            <div className="paid-price__note">不限量，同时最多 {p?.week.max_concurrent ?? 4} 个请求</div>
-          </div>
-          <div className="paid-price">
-            <div className="paid-price__name">按量（每百万 token）</div>
-            <div className="paid-price__value">
-              输入 {money(p?.price_per_million.input ?? 0.6)} · 输出 {money(p?.price_per_million.output ?? 3.6)}
-            </div>
-            <div className="paid-price__note">
-              缓存命中的输入 {money(p?.price_per_million.cached ?? 0.03)}
-              {p ? `；充值按 1 美元 = ${p.usd_cny.toFixed(4)} 元折算` : ''}
-            </div>
-          </div>
-        </div>
+        {paidKey ? prices : null}
       </section>
 
-      <section>
-        <h3 className="settings-h">我的付费 Key</h3>
-        {paidKey ? (
-          <>
-            <div className="apikey-line">
-              <code className="apikey-val">{shown ? paidKey : mask(paidKey)}</code>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon"
-                onClick={() => setShown(!shown)}
-                aria-label={shown ? '隐藏' : '显示'}
-                title={shown ? '隐藏' : '显示'}
-              >
-                {shown ? <EyeSlash size={15} /> : <Eye size={15} />}
-              </button>
-              <button type="button" className="btn btn-ghost settings-btn" onClick={() => copy(paidKey, '付费 key')}>
-                <Copy size={14} weight="bold" />
-                复制
-              </button>
-            </div>
-            <div className="apikey-meta">
-              {account === 'invalid' || acc?.revoked ? (
-                <span className="apikey-bad">这个 key 无效或已吊销</span>
-              ) : acc ? (
-                <>
-                  <span>{planOn ? `周卡到 ${day(acc.plan_until as string)}` : '没有周卡'}</span>
-                  <span>余额 {money(acc.balance_usd)}</span>
-                  <span>已扣 {money(acc.spent_usd)}</span>
-                  <span>
-                    {acc.usage.requests} 次请求 · 输入 {tokens(acc.usage.input_tokens)} · 输出 {tokens(acc.usage.output_tokens)}
-                  </span>
-                </>
-              ) : null}
-            </div>
-            <div className="settings-row mt-2">
-              <div className="min-w-0">
-                <div className="text-[13.5px] text-ink">聊天用去审查版</div>
-                <div className="mt-0.5 text-[12px] leading-[1.55] text-muted">关掉就回到免费的有审查版本；输入框下面也能切换</div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={uncensored}
-                aria-label="聊天用去审查版"
-                className={uncensored ? 'switch is-on' : 'switch'}
-                onClick={() => updateSettings({ uncensored: !uncensored })}
-              >
-                <span />
-              </button>
+      {paidKey ? (
+        <section>
+          <h3 className="settings-h">我的付费 Key</h3>
+          <div className="apikey-line">
+            <code className="apikey-val">{shown ? paidKey : mask(paidKey)}</code>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              onClick={() => setShown(!shown)}
+              aria-label={shown ? '隐藏' : '显示'}
+              title={shown ? '隐藏' : '显示'}
+            >
+              {shown ? <EyeSlash size={15} /> : <Eye size={15} />}
+            </button>
+            <button type="button" className="btn btn-ghost settings-btn" onClick={() => copy(paidKey, '付费 key')}>
+              <Copy size={14} weight="bold" />
+              复制
+            </button>
+          </div>
+          <div className="apikey-meta">
+            {account === 'invalid' || acc?.revoked ? (
+              <span className="apikey-bad">这个 key 无效或已吊销</span>
+            ) : acc ? (
+              <>
+                <span>{planOn ? `周卡到 ${day(acc.plan_until as string)}` : '没有周卡'}</span>
+                <span>余额 {money(acc.balance_usd)}</span>
+                <span>已扣 {money(acc.spent_usd)}</span>
+                <span>
+                  {acc.usage.requests} 次请求 · 输入 {tokens(acc.usage.input_tokens)} · 输出 {tokens(acc.usage.output_tokens)}
+                </span>
+              </>
+            ) : null}
+          </div>
+          <div className="settings-row mt-2">
+            <div className="min-w-0">
+              <div className="text-[13.5px] text-ink">聊天用去审查版</div>
+              <div className="mt-0.5 text-[12px] leading-[1.55] text-muted">关掉就回到免费的有审查版本；输入框下面也能切换</div>
             </div>
             <button
               type="button"
-              className="btn btn-ghost settings-btn settings-btn--danger mt-1"
-              onClick={() => {
-                updateSettings({ paidKey: '', uncensored: false })
-                setAccount(null)
-                pushToast({ text: '已从这个浏览器移除（key 本身仍然有效，先复制保存好）', tone: 'info' })
-              }}
+              role="switch"
+              aria-checked={uncensored}
+              aria-label="聊天用去审查版"
+              className={uncensored ? 'switch is-on' : 'switch'}
+              onClick={() => updateSettings({ uncensored: !uncensored })}
             >
-              <X size={14} weight="bold" />
-              从这个浏览器移除
+              <span />
             </button>
-          </>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost settings-btn settings-btn--danger mt-1"
+            onClick={() => {
+              updateSettings({ paidKey: '', uncensored: false })
+              setAccount(null)
+              pushToast({ text: '已从这个浏览器移除（key 本身仍然有效，先复制保存好）', tone: 'info' })
+            }}
+          >
+            <X size={14} weight="bold" />
+            从这个浏览器移除
+          </button>
+        </section>
+      ) : null}
+
+      <section>
+        <h3 className="settings-h">{usable ? '续周卡 / 充值' : '扫码购买'}</h3>
+        {p && !p.pay_enabled ? (
+          <p className="text-[12px] leading-[1.6] text-muted">在线支付暂未开通。</p>
         ) : (
           <>
-            <p className="mb-2 text-[12px] leading-[1.6] text-muted">还没有付费 key：在下面买周卡或充值，付款后自动生成；已经有的话粘贴到这里。</p>
-            <div className="apikey-line">
+            <div className="paid-buy" role="radiogroup" aria-label="选择购买的档位">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={order?.kind === 'week'}
+                className={`btn btn-ghost settings-btn${order?.kind === 'week' ? ' is-on' : ''}`}
+                disabled={busy || !p}
+                onClick={() => order?.kind !== 'week' && void buy('week', null)}
+              >
+                周卡 {yuan(p?.week.cny ?? 20)}
+              </button>
+              {(p?.topups ?? []).map((t) => {
+                const on = order?.kind === 'topup' && order.usd === t.usd
+                return (
+                  <button
+                    key={t.usd}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    className={`btn btn-ghost settings-btn${on ? ' is-on' : ''}`}
+                    disabled={busy}
+                    onClick={() => !on && void buy('topup', t.usd)}
+                  >
+                    充值 {money(t.usd)}
+                    <span className="text-faint">{yuan(t.cny)}</span>
+                  </button>
+                )
+              })}
+            </div>
+            {order ? (
+              <div className="paid-order mt-3">
+                <img className="paid-qr" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(order.qr_svg)}`} alt="微信支付二维码" />
+                <div className="min-w-0">
+                  <div className="text-[13.5px] text-ink">
+                    {order.kind === 'week' ? '周卡' : `充值 ${money(order.usd ?? 0)}`} · {yuan(order.cny)}
+                  </div>
+                  <div className="mt-1 text-[12px] leading-[1.6] text-muted">
+                    用微信扫码支付。手机上可以截图，再在微信「扫一扫」里从相册选这张图。付款后这里会自动更新
+                    {order.forKey ? '，加到当前 key 上。' : '，并生成付费 key 保存在这个浏览器里（服务器不存明文，记得复制备份）。'}
+                  </div>
+                  <div className="paid-wait">{busy ? '换二维码中…' : '等待付款…'}</div>
+                  {usable ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost settings-btn mt-2"
+                      onClick={() => {
+                        saveOrder(null)
+                        setOrder(null)
+                      }}
+                    >
+                      <X size={14} weight="bold" />
+                      不付了
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ) : !usable ? (
+              <div className="paid-order mt-3">
+                <div className="paid-qr paid-qr--empty">{orderError ? '' : '二维码生成中…'}</div>
+                {orderError ? (
+                  <div className="min-w-0">
+                    <div className="text-[12px] leading-[1.6] text-[var(--color-red-ink)]">{orderError}</div>
+                    <button type="button" className="btn btn-ghost settings-btn mt-2" disabled={busy} onClick={() => void buy('week', null)}>
+                      重新生成二维码
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-2 text-[12px] leading-[1.6] text-muted">选一个档位出二维码；付款后加到当前 key 上，周卡续买会顺延 7 天。</p>
+            )}
+          </>
+        )}
+        {p?.bonus && !(usable && acc?.bonus_claimed) ? (
+          <div className="paid-bonus">
+            <div className="min-w-0">
+              <div className="text-[13.5px] text-ink">免费领 ¥{p.bonus.cny} 赠金</div>
+              <div className="mt-0.5 text-[12px] leading-[1.55] text-muted">
+                {`折合 ${money(p.bonus.usd)} 记进余额，按量使用；${usable ? '加到当前 key 上' : '领取后生成付费 key 保存在这个浏览器里'}。每个 key、每个网络 7 天内限领一次。`}
+              </div>
+            </div>
+            <button type="button" className="btn btn-ghost settings-btn" disabled={claiming || (usable && !acc)} onClick={() => void bonus()}>
+              <Gift size={14} weight="bold" />
+              {claiming ? '领取中…' : '领取'}
+            </button>
+          </div>
+        ) : null}
+        {!paidKey ? (
+          pasting ? (
+            <div className="apikey-line mt-3">
               <input
                 className="paid-input"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="fcp-…"
+                onKeyDown={(e) => e.key === 'Enter' && void saveDraft()}
+                placeholder="粘贴已有的付费 key：fcp-…"
                 spellCheck={false}
                 autoComplete="off"
                 aria-label="付费 key"
+                autoFocus
               />
               <button type="button" className="btn btn-ghost settings-btn" disabled={!draft.trim()} onClick={() => void saveDraft()}>
                 保存
               </button>
             </div>
-          </>
-        )}
+          ) : (
+            <button type="button" className="paid-link mt-3" onClick={() => setPasting(true)}>
+              已经有付费 key？粘贴进来
+            </button>
+          )
+        ) : null}
       </section>
 
-      <section>
-        <h3 className="settings-h">{paidKey && account !== 'invalid' && !acc?.revoked ? '续周卡 / 充值' : '购买'}</h3>
-        {p && !p.pay_enabled ? (
-          <p className="text-[12px] leading-[1.6] text-muted">在线支付暂未开通。</p>
-        ) : order ? (
-          <div className="paid-order">
-            <img className="paid-qr" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(order.qr_svg)}`} alt="微信支付二维码" />
-            <div className="min-w-0">
-              <div className="text-[13.5px] text-ink">
-                {order.kind === 'week' ? '周卡' : `充值 ${money(order.usd ?? 0)}`} · {yuan(order.cny)}
-              </div>
-              <div className="mt-1 text-[12px] leading-[1.6] text-muted">
-                用微信扫码支付。手机上可以截图，再在微信「扫一扫」里从相册选这张图。付款后这里会自动更新
-                {order.forKey ? '，加到当前 key 上。' : '，并生成新的付费 key 保存在这个浏览器里。'}
-              </div>
-              <div className="paid-wait">等待付款…</div>
-              <button
-                type="button"
-                className="btn btn-ghost settings-btn mt-2"
-                onClick={() => {
-                  saveOrder(null)
-                  setOrder(null)
-                }}
-              >
-                <X size={14} weight="bold" />
-                不付了
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <div className="paid-buy">
-              <button type="button" className="btn btn-ghost settings-btn" disabled={busy || !p} onClick={() => void buy('week', null)}>
-                <QrCode size={14} weight="bold" />
-                周卡 {yuan(p?.week.cny ?? 20)}
-              </button>
-              {(p?.topups ?? []).map((t) => (
-                <button key={t.usd} type="button" className="btn btn-ghost settings-btn" disabled={busy} onClick={() => void buy('topup', t.usd)}>
-                  充值 {money(t.usd)}
-                  <span className="text-faint">{yuan(t.cny)}</span>
-                </button>
-              ))}
-            </div>
-            <p className="mt-2 text-[12px] leading-[1.6] text-muted">
-              {paidKey && account !== 'invalid' && !acc?.revoked
-                ? '付款后加到当前 key 上；周卡续买会顺延 7 天。'
-                : '付款后自动生成付费 key，保存在这个浏览器里；服务器不存明文，记得复制备份。'}
-            </p>
-          </>
-        )}
-      </section>
+      {paidKey ? null : (
+        <section>
+          <h3 className="settings-h">价格</h3>
+          {prices}
+        </section>
+      )}
 
       <section>
         <h3 className="settings-h">API 调用</h3>

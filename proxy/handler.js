@@ -759,6 +759,21 @@ async function handlePay(request, path, config, billing, cors) {
     if (r.error) return fail(r.status || 400, r.error, r.message)
     return res(200, { ...r, qr_svg: qrSvg(r.code_url) })
   }
+  if (path === '/pay/bonus') {
+    if (config.requireToken) {
+      const code = await getGuard(config).check(request.headers.get('X-FC-Token'), ip)
+      if (code) return fail(401, code, '需要先通过人机校验（刷新页面会自动重做）')
+    }
+    let acc = null
+    if (paidKey) {
+      const auth = billing.authenticate(paidKey, ip)
+      if (auth.error) return fail(401, 'paid_key_invalid', '付费 key 无效或已吊销')
+      acc = auth.acc
+    }
+    const r = await billing.claimBonus({ acc, ip })
+    if (r.error) return fail(r.status || 400, r.error, r.message)
+    return res(200, r)
+  }
   if (path === '/pay/status') {
     const r = await billing.orderStatus(body.order_id, body.order_token)
     if (r.error) return fail(r.status || 400, r.error, r.message)

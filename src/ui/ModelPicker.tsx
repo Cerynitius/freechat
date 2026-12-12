@@ -41,7 +41,7 @@ export function ModelPicker(): React.ReactElement {
     { value: FREE_MODEL, hint: '免费', disabled: false },
     {
       value: PAID_MODEL,
-      hint: paid ? '去审查版，付费' : '去审查版，付费后可选（设置 → 去审查版）',
+      hint: paid ? '去审查版，付费' : '去审查版，付费或领取赠金后可选（设置 → 去审查版）',
       disabled: !paid,
     },
   ]

@@ -106,6 +106,10 @@ if (String(process.env.FC_PAID_FILE || '').trim()) {
     globalMax: process.env.FC_PAID_GLOBAL || 48,
     weekFen: process.env.FC_PAID_WEEK_FEN || 2000,
     usdCny: process.env.FC_USD_CNY || 7.2,
+    // 赠金：FC_BONUS_CNY=0 关掉
+    bonusCny: process.env.FC_BONUS_CNY ?? 5,
+    bonusPerIpDays: process.env.FC_BONUS_PER_IP_DAYS || 7,
+    bonusGlobalDay: process.env.FC_BONUS_GLOBAL_DAY || 200,
   })
   // 站长管理口（keys-admin.mjs paid …）：只收本机直连（没有 nginx 加的 X-Real-IP）+ 管理口令
   adminToken = read('FC_ADMIN_TOKEN_FILE')
