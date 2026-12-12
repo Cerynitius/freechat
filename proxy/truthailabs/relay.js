@@ -222,6 +222,11 @@ export async function relayApi(request, env, pool, visitorIp, site = false) {
     const v = request.headers.get(name)
     if (v && !/[\r\n]/.test(v)) lines.push(`${name}: ${v}`)
   }
+  // 浏览器同源的 GET 不带 Origin（规范如此）：本页自己发的（Sec-Fetch-Site: same-origin）补上本站来源，
+  // 源站 nginx 按来源白名单放行 /freechat/pay/* 这类只给页面用的接口
+  if (site && !request.headers.get('origin') && request.headers.get('sec-fetch-site') === 'same-origin') {
+    lines.push(`origin: ${url.origin}`)
+  }
   if (env.RELAY_SECRET && visitorIp && !/[\r\n]/.test(visitorIp)) {
     lines.push(`X-FC-Relay: ${env.RELAY_SECRET}`, `X-FC-Client-IP: ${visitorIp}`)
   }

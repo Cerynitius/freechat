@@ -1,7 +1,9 @@
 /*
- * Free Chat：给 freechat.truthailabs.com 现有页面的设置弹窗补一个「API Key」分页。
+ * Free Chat：给 freechat.truthailabs.com 现有页面的设置弹窗补「API Key」「去审查版」两个分页，
+ * 输入框下面补一个模型选择（去审查版一直列出来，有付费 key 才能选）。
  * 由 Worker 注入（<script src="/fc-apikey.js">），不改页面本身的代码。
- * 申请要先过人机校验（和聊天同一套：/tools/challenge → /tools/token），key 只存在这个浏览器里。
+ * 申请 key、下单要先过人机校验（和聊天同一套：/tools/challenge → /tools/token），key 只存在这个浏览器里。
+ * 选了去审查版时，发往 /freechat/v1/chat/completions 的请求带上 X-FC-Paid-Key（下面包了一层 fetch）。
  */
 (() => {
   'use strict'
@@ -9,6 +11,15 @@
   const BASE = 'https://freechat.truthailabs.com/v1'
   const DIRECT = 'https://fcapi.ruixiuzhang.com:1920/freechat/api/v1' // 国内直连（境外连不上）
   const STORE = 'freechat.apiKeys'
+  // 国内直连；连不上时页面头部的 fetch 兜底改走同域 /freechat。人机校验令牌绑来源 IP，下单和取令牌必须走同一条路
+  const SITE_DIRECT = 'https://fcapi.ruixiuzhang.com:1920/freechat'
+  const PAY = `${SITE_DIRECT}/pay`
+  const PAID_STORE = 'freechat.paidKey'
+  const UNC_STORE = 'freechat.uncensored'
+  const ORDER_STORE = 'freechat.paidOrder'
+  const ORDER_TTL = 2 * 3600 * 1000
+  const FREE_MODEL = 'qwen4-35b'
+  const PAID_MODEL = 'qwen4-35b-uncsr'
 
   const zh = () => (document.documentElement.lang || '').toLowerCase().startsWith('zh')
   const T = {
@@ -44,6 +55,50 @@
     failApply: ['申请失败', 'Request failed'],
     failRevoke: ['吊销失败', 'Revoke failed'],
     verifying: ['人机校验中…', 'Checking you are human…'],
+    paidTab: ['去审查版', 'Uncensored'],
+    paidIntro: [
+      '去审查版是同一个 Qwen4-35B 去掉拒答后的版本（qwen4-35b-uncsr），网页聊天和 API 都能用，付费使用。两种方式可以叠加：周卡期内不计量，周卡到期后按量从余额里扣。',
+      'The uncensored version is the same Qwen4-35B with refusals removed (qwen4-35b-uncsr). It is paid and works in web chat and over the API. The two options stack: a weekly pass is unmetered, and once it ends usage is charged to your balance.',
+    ],
+    week: ['周卡', 'Weekly pass'],
+    weekPrice: ['¥{cny} / {days} 天', '¥{cny} / {days} days'],
+    weekNote: ['不限量，同时最多 {n} 个请求', 'Unmetered, up to {n} requests at a time'],
+    payg: ['按量（每百万 token）', 'Pay as you go (per million tokens)'],
+    paygPrice: ['输入 ${i} · 输出 ${o}', 'Input ${i} · output ${o}'],
+    paygNote: ['缓存命中的输入 ${c}；充值按 1 美元 = {r} 元折算', 'Cached input ${c}; top-ups at $1 = ¥{r}'],
+    myPaid: ['我的付费 key', 'My paid key'],
+    noPaid: ['还没有付费 key：在下面买周卡或充值，付款后自动生成；已经有的话贴到这里。', 'No paid key yet: buy a weekly pass or a top-up below and one is created after payment. If you already have one, paste it here.'],
+    save: ['保存', 'Save'],
+    badKey: ['这个 key 不对或已失效', 'This key is wrong or no longer valid'],
+    savedKey: ['已保存付费 key，聊天已切到去审查版', 'Paid key saved; chat now uses the uncensored model'],
+    planUntil: ['周卡到 {d}', 'Pass until {d}'],
+    noPlan: ['没有周卡', 'No weekly pass'],
+    balance: ['余额 ${b}', 'Balance ${b}'],
+    spent: ['已扣 ${s}', 'Charged ${s}'],
+    usageLine: ['{n} 次请求 · 输入 {i} · 输出 {o}', '{n} requests · input {i} · output {o}'],
+    chatUnc: ['聊天用去审查版', 'Use the uncensored model in chat'],
+    chatUncNote: ['关掉就回到免费的有审查版本；输入框下面也能切换', 'Off = the free model; you can also switch under the input box'],
+    remove: ['从这个浏览器移除', 'Remove from this browser'],
+    removeArm: ['再点一次，确认移除（先复制保存好）', 'Click again to remove (copy it first)'],
+    buy: ['购买', 'Buy'],
+    renew: ['续周卡 / 充值', 'Renew / top up'],
+    weekBtn: ['周卡 ¥{cny}', 'Weekly pass ¥{cny}'],
+    topupBtn: ['充值 ${u}', 'Top up ${u}'],
+    renewNote: ['付款后加到当前 key 上；周卡续买会顺延 {days} 天。', 'Payment is added to this key; a renewed pass extends it by {days} days.'],
+    payOff: ['在线支付暂未开放', 'Online payment is not available right now'],
+    scan: ['用微信扫码支付。手机上可以截图，再在微信「扫一扫」里从相册选这张图。付款后这里会自动更新，并生成新的付费 key 保存在这个浏览器里。', 'Scan with WeChat to pay. On a phone, take a screenshot and open it from the album in WeChat Scan. This updates by itself after payment and saves the new paid key in this browser.'],
+    scanRenew: ['用微信扫码支付。手机上可以截图，再在微信「扫一扫」里从相册选这张图。付款后加到当前 key 上。', 'Scan with WeChat to pay. On a phone, take a screenshot and open it from the album in WeChat Scan. Payment is added to the current key.'],
+    waiting: ['等待付款…', 'Waiting for payment…'],
+    cancelOrder: ['不付了', 'Cancel'],
+    paidOk: ['已到账', 'Payment received'],
+    orderGone: ['这张二维码已失效，重新下单吧', 'This QR code has expired; start a new order'],
+    ordering: ['下单中…', 'Creating order…'],
+    failOrder: ['下单失败', 'Order failed'],
+    paidUsage: ['API 调用', 'API'],
+    modelHintFree: ['免费', 'Free'],
+    modelHintPaid: ['去审查版，付费', 'Uncensored, paid'],
+    modelHintLocked: ['去审查版，付费后可选（设置 → 去审查版）', 'Uncensored, available after purchase (Settings → Uncensored)'],
+    pickModel: ['选择模型', 'Choose model'],
   }
   const t = (k, vars) => {
     let s = T[k][zh() ? 0 : 1]
@@ -56,8 +111,9 @@
 .fc-tab{position:relative;padding:6px 10px 9px;font-size:13px;color:var(--color-muted);background:none;border:0;cursor:pointer}
 .fc-tab:hover,.fc-tab.is-on{color:var(--color-ink)}
 .fc-tab.is-on::after{content:'';position:absolute;left:10px;right:10px;bottom:-1px;height:2px;background:var(--color-ink)}
-.dialog[data-fc-tab="api"]>.dialog__body{display:none}
-.dialog[data-fc-tab="general"]>.fc-api{display:none}
+.dialog[data-fc-tabs]:not([data-fc-tab="general"])>.dialog__body{display:none}
+.dialog[data-fc-tabs]:not([data-fc-tab="api"])>.fc-keys{display:none}
+.dialog[data-fc-tabs]:not([data-fc-tab="paid"])>.fc-paid{display:none}
 .dialog[data-fc-tabs]>.dialog__head{border-bottom:0;padding-bottom:4px}
 .fc-api{overflow-y:auto;padding:4px 20px 20px}
 .fc-api>section{padding-top:16px}
@@ -72,6 +128,24 @@
 .fc-bad{color:var(--color-red-ink)}
 .fc-pre{margin:10px 0 0;padding:10px 12px;border:1px solid var(--color-line);border-radius:var(--radius-md);background:var(--color-surface);font-family:var(--font-mono);font-size:11.5px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--color-ink)}
 .fc-msg{min-height:18px;margin-top:8px;font-size:12px;color:var(--color-muted)}.fc-msg.is-bad{color:var(--color-red-ink)}
+.fc-cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fc-card{padding:10px 12px;border:1px solid var(--color-line);border-radius:var(--radius-md)}
+.fc-card-h{font-size:12.5px;color:var(--color-muted)}.fc-card-p{margin:4px 0 2px;font-size:14px;color:var(--color-ink)}.fc-card-n{font-size:12px;line-height:1.55;color:var(--color-muted)}
+.fc-btns{display:flex;flex-wrap:wrap;gap:6px}.fc-btns .fc-sub{margin-left:4px;color:var(--color-faint,var(--color-muted))}
+.fc-input{flex:1;min-width:0;height:32px;padding:0 10px;border:1px solid var(--color-line);border-radius:var(--radius-md);background:var(--color-canvas);color:var(--color-ink);font-family:var(--font-mono);font-size:12px}
+.fc-order{display:flex;gap:16px;align-items:flex-start}
+.fc-qr{flex:none;width:168px;height:168px;padding:8px;border:1px solid var(--color-line);border-radius:var(--radius-md);background:#fff}
+.fc-qr img{display:block;width:100%;height:100%}
+.fc-order-b{min-width:0;flex:1}
+.tag.fc-tag--paid{color:var(--color-ink);border-color:var(--color-ink)}
+.fc-menu{position:fixed;z-index:60;padding:4px;border:1px solid var(--color-line);border-radius:var(--radius-md);background:var(--color-surface);box-shadow:0 2px 8px rgba(0,0,0,.04)}
+.fc-opt{display:flex;width:100%;gap:8px;align-items:flex-start;padding:6px 8px;border:0;border-radius:4px;background:none;text-align:left;cursor:pointer}
+.fc-opt:hover:not([disabled]){background:var(--color-surface-2)}.fc-opt[disabled]{opacity:.45;cursor:not-allowed}
+.fc-opt-c{width:12px;flex:none;margin-top:3px;color:var(--color-ink)}
+.fc-opt-m{display:block;font-family:var(--font-mono);font-size:12.5px;color:var(--color-ink)}.fc-opt-h{display:block;font-size:11px;color:var(--color-muted)}
+/* 输入框下面那排开关：开关本身不折字；窄屏放不下时整排换到第二行，不压到发送按钮 */
+.composer__tools .tag{white-space:nowrap}
+@media (max-width:480px){.fc-cards{grid-template-columns:1fr}.fc-order{flex-direction:column;align-items:center;text-align:center}.composer__tools{flex-wrap:wrap;row-gap:6px}}
 `
 
   const el = (tag, attrs, ...kids) => {
@@ -100,9 +174,38 @@
   }
   const mask = (k) => `${k.slice(0, 7)}${'•'.repeat(12)}${k.slice(-4)}`
 
+  // 付费 key 和「聊天用去审查版」开关：存在这个浏览器里
+  const paidKey = () => localStorage.getItem(PAID_STORE) || ''
+  const uncOn = () => !!paidKey() && localStorage.getItem(UNC_STORE) === '1'
+  const listeners = new Set()
+  const notify = () => listeners.forEach((fn) => fn())
+  const setPaid = (key, unc) => {
+    if (key) localStorage.setItem(PAID_STORE, key)
+    else localStorage.removeItem(PAID_STORE)
+    localStorage.setItem(UNC_STORE, unc ? '1' : '0')
+    notify()
+  }
+  window.addEventListener('storage', (e) => (e.key === PAID_STORE || e.key === UNC_STORE) && notify())
+
+  // 聊天请求：选了去审查版就带上付费 key（源站按它换模型、计费）
+  {
+    const prev = window.fetch.bind(window)
+    window.fetch = (input, init) => {
+      try {
+        const u = typeof input === 'string' ? input : input instanceof URL ? input.href : input && input.url
+        if (u && uncOn() && /\/freechat\/v1\/chat\/completions$/.test(new URL(u, location.href).pathname)) {
+          const headers = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined))
+          headers.set('X-FC-Paid-Key', paidKey())
+          init = { ...(init || {}), headers }
+        }
+      } catch {}
+      return prev(input, init)
+    }
+  }
+
   // 人机校验：找一个 n 使 SHA-256(salt + n) 等于 challenge，换 10 分钟令牌
-  async function powToken() {
-    const c = await (await fetch(`${ORIGIN}/tools/challenge`, { cache: 'no-store' })).json()
+  async function powToken(base = ORIGIN) {
+    const c = await (await fetch(`${base}/tools/challenge`, { cache: 'no-store' })).json()
     const target = c.challenge
     const encd = new TextEncoder()
     const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('')
@@ -113,7 +216,7 @@
       const hs = await Promise.all(jobs)
       for (let i = 0; i < hs.length; i++) {
         if (hex(hs[i]) === target) {
-          const r = await fetch(`${ORIGIN}/tools/token`, {
+          const r = await fetch(`${base}/tools/token`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ salt: c.salt, number: start + i, challenge: c.challenge, signature: c.signature }),
@@ -132,7 +235,7 @@
     let shown = null
     let armed = null
     let busy = false
-    const root = el('div', { class: 'fc-api', role: 'tabpanel' })
+    const root = el('div', { class: 'fc-api fc-keys', role: 'tabpanel' })
     const msg = el('div', { class: 'fc-msg', 'aria-live': 'polite' })
     const say = (text, bad) => {
       msg.textContent = text
@@ -294,6 +397,379 @@
     return root
   }
 
+  // ── 去审查版：价目、付费 key、微信扫码购买、聊天开关 ─────────────────────────
+  const usd = (n) => (n >= 1 || n === 0 ? n.toFixed(2) : n.toFixed(4))
+  const loadOrder = () => {
+    try {
+      const o = JSON.parse(localStorage.getItem(ORDER_STORE) || 'null')
+      return o && o.order_id && Date.now() - o.at < ORDER_TTL + 600000 ? o : null
+    } catch {
+      return null
+    }
+  }
+  const saveOrder = (o) => (o ? localStorage.setItem(ORDER_STORE, JSON.stringify(o)) : localStorage.removeItem(ORDER_STORE))
+  async function pj(r) {
+    const b = await r.json().catch(() => null)
+    if (!r.ok || !b) throw new Error((b && b.error && b.error.message) || `(${r.status})`)
+    return b
+  }
+  async function getAccount(key) {
+    const r = await fetch(`${PAY}/account`, { headers: { 'X-FC-Paid-Key': key }, cache: 'no-store' })
+    return r.status === 401 ? 'invalid' : pj(r)
+  }
+
+  function paidPanel() {
+    let products = null
+    let acct = null
+    let order = loadOrder()
+    let shown = false
+    let armed = false
+    let busy = false
+    let input = ''
+    let timer = 0
+    const root = el('div', { class: 'fc-api fc-paid', role: 'tabpanel' })
+    const msg = el('div', { class: 'fc-msg', 'aria-live': 'polite' })
+    const say = (text, bad) => {
+      msg.textContent = text || ''
+      msg.className = bad ? 'fc-msg is-bad' : 'fc-msg'
+    }
+    const btn = (label, onclick, cls) =>
+      el('button', { type: 'button', class: cls || 'btn btn-ghost settings-btn', on: { click: onclick } }, label)
+    const copy = (text) =>
+      navigator.clipboard.writeText(text).then(
+        () => say(t('copied')),
+        () => say(t('copyFail'), true),
+      )
+    const usable = () => paidKey() && acct !== 'invalid' && !(acct && acct.revoked)
+
+    async function refreshAccount() {
+      const k = paidKey()
+      acct = null
+      if (k) acct = await getAccount(k).catch(() => null)
+      render()
+    }
+
+    async function poll() {
+      clearTimeout(timer)
+      if (!order) return
+      if (!root.isConnected) return // 弹窗关了：下次打开新面板会接着查
+      try {
+        const st = await pj(
+          await fetch(`${PAY}/status`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ order_id: order.order_id, order_token: order.order_token }),
+            cache: 'no-store',
+          }),
+        )
+        if (st.status === 'paid') {
+          if (st.key) setPaid(st.key, true)
+          order = null
+          saveOrder(null)
+          say(t('paidOk'))
+          await refreshAccount()
+          return
+        }
+        if (st.status === 'closed' || st.status === 'expired') {
+          order = null
+          saveOrder(null)
+          say(t('orderGone'), true)
+          render()
+          return
+        }
+      } catch {}
+      if (order && Date.now() - order.at > ORDER_TTL) {
+        order = null
+        saveOrder(null)
+        say(t('orderGone'), true)
+        render()
+        return
+      }
+      timer = setTimeout(poll, 2000)
+    }
+
+    async function buy(kind, amount) {
+      if (busy) return
+      busy = true
+      say(t('ordering'))
+      render()
+      const forKey = usable() ? paidKey() : ''
+      try {
+        const post = (token) => {
+          const headers = { 'Content-Type': 'application/json' }
+          if (token) headers['X-FC-Token'] = token
+          if (forKey) headers['X-FC-Paid-Key'] = forKey
+          return fetch(`${PAY}/order`, { method: 'POST', headers, body: JSON.stringify({ kind, usd: amount }), cache: 'no-store' })
+        }
+        say(t('verifying'))
+        let r = await post(await powToken(SITE_DIRECT))
+        if (r.status === 401 && (await r.clone().text()).includes('token_')) r = await post(await powToken(SITE_DIRECT))
+        const o = await pj(r)
+        order = { ...o, at: Date.now(), forKey }
+        saveOrder(order)
+        say('')
+        poll()
+      } catch (e) {
+        say(`${t('failOrder')}: ${(e && e.message) || t('failNet')}`, true)
+      } finally {
+        busy = false
+        render()
+      }
+    }
+
+    async function saveKey() {
+      const k = input.trim().toLowerCase()
+      if (!/^fcp-[0-9a-f]{48}$/.test(k)) return say(t('badKey'), true)
+      const a = await getAccount(k).catch(() => null)
+      if (!a || a === 'invalid' || a.revoked) return say(t('badKey'), true)
+      input = ''
+      acct = a
+      setPaid(k, true)
+      say(t('savedKey'))
+    }
+
+    function render() {
+      const key = paidKey()
+      const secs = []
+      const cards = products
+        ? el(
+            'div',
+            { class: 'fc-cards' },
+            el(
+              'div',
+              { class: 'fc-card' },
+              el('div', { class: 'fc-card-h' }, t('week')),
+              el('div', { class: 'fc-card-p' }, t('weekPrice', { cny: products.week.cny.toFixed(2), days: products.week.days })),
+              el('div', { class: 'fc-card-n' }, t('weekNote', { n: products.week.max_concurrent })),
+            ),
+            el(
+              'div',
+              { class: 'fc-card' },
+              el('div', { class: 'fc-card-h' }, t('payg')),
+              el('div', { class: 'fc-card-p' }, t('paygPrice', { i: products.price_per_million.input.toFixed(2), o: products.price_per_million.output.toFixed(2) })),
+              el('div', { class: 'fc-card-n' }, t('paygNote', { c: products.price_per_million.cached.toFixed(2), r: products.usd_cny })),
+            ),
+          )
+        : null
+      secs.push(el('section', null, el('h3', { class: 'settings-h' }, t('paidTab')), el('p', { class: 'fc-p' }, t('paidIntro')), cards))
+
+      if (key) {
+        const a = acct && acct !== 'invalid' ? acct : null
+        const meta = acct === 'invalid' || (a && a.revoked)
+          ? [el('span', { class: 'fc-bad' }, t('badKey'))]
+          : a
+            ? [
+                el('span', null, a.plan_until && new Date(a.plan_until) > new Date() ? t('planUntil', { d: when(a.plan_until) }) : t('noPlan')),
+                el('span', null, t('balance', { b: usd(a.balance_usd) })),
+                el('span', null, t('spent', { s: usd(a.spent_usd) })),
+                el('span', null, t('usageLine', { n: a.usage.requests, i: a.usage.input_tokens, o: a.usage.output_tokens })),
+              ]
+            : []
+        const sw = el('button', { type: 'button', role: 'switch', 'aria-checked': String(uncOn()), class: uncOn() ? 'switch is-on' : 'switch', on: { click: () => setPaid(key, !uncOn()) } }, el('span'))
+        secs.push(
+          el(
+            'section',
+            null,
+            el('h3', { class: 'settings-h' }, t('myPaid')),
+            el(
+              'div',
+              { class: 'fc-line' },
+              el('code', { class: 'fc-val' }, shown ? key : mask(key)),
+              btn(shown ? t('hide') : t('show'), () => {
+                shown = !shown
+                render()
+              }),
+              btn(t('copy'), () => copy(key)),
+            ),
+            el('div', { class: 'fc-meta' }, meta),
+            el(
+              'div',
+              { class: 'settings-row' },
+              el('div', null, el('div', { style: 'font-size:13.5px;color:var(--color-ink)' }, t('chatUnc')), el('div', { class: 'fc-card-n' }, t('chatUncNote'))),
+              sw,
+            ),
+            btn(
+              armed ? t('removeArm') : t('remove'),
+              () => {
+                if (!armed) {
+                  armed = true
+                  render()
+                  setTimeout(() => {
+                    armed = false
+                    render()
+                  }, 4000)
+                  return
+                }
+                armed = false
+                acct = null
+                setPaid('', false)
+              },
+              armed ? 'btn settings-btn settings-btn--danger is-armed' : 'btn btn-ghost settings-btn settings-btn--danger',
+            ),
+          ),
+        )
+      } else {
+        const inp = el('input', { class: 'fc-input', placeholder: 'fcp-…', spellcheck: 'false', autocomplete: 'off', value: input })
+        inp.addEventListener('input', () => (input = inp.value))
+        inp.addEventListener('keydown', (e) => e.key === 'Enter' && saveKey())
+        secs.push(el('section', null, el('h3', { class: 'settings-h' }, t('myPaid')), el('p', { class: 'fc-p' }, t('noPaid')), el('div', { class: 'fc-line' }, inp, btn(t('save'), saveKey))))
+      }
+
+      let body
+      if (products && !products.pay_enabled) body = el('p', { class: 'fc-p' }, t('payOff'))
+      else if (order) {
+        body = el(
+          'div',
+          { class: 'fc-order' },
+          el('div', { class: 'fc-qr' }, el('img', { alt: 'WeChat Pay QR', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(order.qr_svg) })),
+          el(
+            'div',
+            { class: 'fc-order-b' },
+            el('div', { class: 'fc-card-p' }, `${order.kind === 'week' ? t('week') : t('topupBtn', { u: usd(order.usd || 0) })} · ¥${Number(order.cny).toFixed(2)}`),
+            el('p', { class: 'fc-p' }, order.forKey ? t('scanRenew') : t('scan')),
+            el('p', { class: 'fc-p' }, t('waiting')),
+            btn(t('cancelOrder'), () => {
+              order = null
+              saveOrder(null)
+              clearTimeout(timer)
+              say('')
+              render()
+            }),
+          ),
+        )
+      } else if (products) {
+        const bs = [btn(t('weekBtn', { cny: products.week.cny }), () => buy('week', null))]
+        for (const tp of products.topups) {
+          const b = btn(t('topupBtn', { u: tp.usd.toFixed(2) }), () => buy('topup', tp.usd))
+          b.append(el('span', { class: 'fc-sub' }, `¥${tp.cny.toFixed(2)}`))
+          bs.push(b)
+        }
+        if (busy) for (const b of bs) b.setAttribute('disabled', '')
+        body = [el('div', { class: 'fc-btns' }, bs), usable() ? el('p', { class: 'fc-p', style: 'margin-top:8px' }, t('renewNote', { days: products.week.days })) : null]
+      }
+      secs.push(el('section', null, el('h3', { class: 'settings-h' }, usable() ? t('renew') : t('buy')), body, msg))
+
+      const row = (label, value) =>
+        el('div', { class: 'fc-row' }, el('span', { class: 'fc-label' }, label), el('code', { class: 'fc-val' }, value), btn(t('copy'), () => copy(value)))
+      secs.push(
+        el(
+          'section',
+          null,
+          el('h3', { class: 'settings-h' }, t('paidUsage')),
+          row('Base URL', BASE),
+          row(t('direct'), DIRECT),
+          row(t('model'), PAID_MODEL),
+          el(
+            'pre',
+            { class: 'fc-pre' },
+            `curl ${BASE}/chat/completions \\\n  -H "Authorization: Bearer fcp-…" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${PAID_MODEL}","messages":[{"role":"user","content":"${zh() ? '你好' : 'Hello'}"}]}'`,
+          ),
+        ),
+      )
+      root.replaceChildren(...secs)
+    }
+
+    const onChange = () => {
+      if (!root.isConnected) return listeners.delete(onChange)
+      refreshAccount()
+    }
+    listeners.add(onChange)
+    render()
+    fetch(`${PAY}/products`, { cache: 'no-store' })
+      .then(pj)
+      .then((p) => {
+        products = p
+        render()
+      })
+      .catch((e) => say(`${(e && e.message) || t('failNet')}`, true))
+    refreshAccount()
+    if (order) poll()
+    return root
+  }
+
+  // ── 输入框下面的模型选择：去审查版一直列出来，没有付费 key 就是灰的、选不了 ────────
+  // 图标和页面自己的一样（Phosphor CaretDown / Check，bold）
+  const icon = (d, size) => {
+    const n = el('span', { style: 'display:inline-flex;flex:none' })
+    n.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 256 256" fill="currentColor"><path d="${d}"/></svg>`
+    return n
+  }
+  const CARET = 'M216.49,104.49l-80,80a12,12,0,0,1-17,0l-80-80a12,12,0,0,1,17-17L128,159l71.51-71.52a12,12,0,0,1,17,17Z'
+  const CHECK = 'M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z'
+  function modelPicker() {
+    const wrap = el('div', { class: 'fc-model', style: 'flex:none' })
+    const b = el('button', { type: 'button', class: 'tag cursor-pointer normal-case', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', title: t('pickModel') })
+    wrap.append(b)
+    let menu = null
+    const label = () => {
+      const on = uncOn()
+      b.className = `tag cursor-pointer normal-case${on ? ' fc-tag--paid' : ''}`
+      b.replaceChildren(on ? PAID_MODEL : FREE_MODEL, icon(CARET, 11))
+    }
+    const place = () => {
+      if (!menu) return
+      const r = b.getBoundingClientRect()
+      const w = Math.min(256, window.innerWidth - 16)
+      menu.style.width = `${w}px`
+      menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`
+      menu.style.bottom = `${window.innerHeight - r.top + 4}px`
+    }
+    const close = () => {
+      if (!menu) return
+      menu.remove()
+      menu = null
+      b.setAttribute('aria-expanded', 'false')
+      document.removeEventListener('mousedown', outside, true)
+      document.removeEventListener('keydown', esc)
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+    const outside = (e) => !wrap.contains(e.target) && !(menu && menu.contains(e.target)) && close()
+    const esc = (e) => e.key === 'Escape' && close()
+    b.addEventListener('click', () => {
+      if (menu) return close()
+      const paid = !!paidKey()
+      const cur = uncOn() ? PAID_MODEL : FREE_MODEL
+      const opt = (model, hint, disabled) => {
+        const o = el(
+          'button',
+          { type: 'button', role: 'option', class: 'fc-opt', 'aria-selected': String(model === cur), 'aria-disabled': String(disabled), disabled: disabled ? '' : null },
+          el('span', { class: 'fc-opt-c' }, model === cur ? icon(CHECK, 12) : null),
+          el('span', null, el('span', { class: 'fc-opt-m' }, model), el('span', { class: 'fc-opt-h' }, hint)),
+        )
+        o.addEventListener('click', () => {
+          if (disabled) return
+          setPaid(paidKey(), model === PAID_MODEL)
+          close()
+        })
+        return o
+      }
+      menu = el(
+        'div',
+        { class: 'fc-menu', role: 'listbox' },
+        opt(FREE_MODEL, t('modelHintFree'), false),
+        opt(PAID_MODEL, paid ? t('modelHintPaid') : t('modelHintLocked'), !paid),
+      )
+      document.body.append(menu)
+      b.setAttribute('aria-expanded', 'true')
+      place()
+      document.addEventListener('mousedown', outside, true)
+      document.addEventListener('keydown', esc)
+      window.addEventListener('resize', place)
+      window.addEventListener('scroll', place, true)
+    })
+    const onChange = () => {
+      if (!wrap.isConnected) {
+        close()
+        return listeners.delete(onChange)
+      }
+      label()
+    }
+    listeners.add(onChange)
+    label()
+    return wrap
+  }
+
   // 找到设置弹窗（.dialog 里 .dialog__body 有 .settings-h 的那个），补上分页
   function enhance(dialog) {
     if (dialog.hasAttribute('data-fc-tabs')) return
@@ -302,6 +778,7 @@
     dialog.setAttribute('data-fc-tabs', '')
     dialog.setAttribute('data-fc-tab', 'general')
     const api = panel()
+    const paidRoot = paidPanel()
     const tabs = el('div', { class: 'fc-tabs', role: 'tablist' })
     const mk = (id, label) =>
       el(
@@ -325,14 +802,17 @@
         },
         label,
       )
-    tabs.append(mk('general', t('general')), mk('api', 'API Key'))
+    tabs.append(mk('general', t('general')), mk('api', 'API Key'), mk('paid', t('paidTab')))
     head.after(tabs)
-    dialog.append(api)
+    dialog.append(api, paidRoot)
   }
 
   function scan() {
     for (const d of document.querySelectorAll('.dialog[role="dialog"]')) {
       if (d.querySelector(':scope > .dialog__body .settings-h')) enhance(d)
+    }
+    for (const bar of document.querySelectorAll('.composer__tools')) {
+      if (!bar.querySelector(':scope > .fc-model')) bar.append(modelPicker())
     }
   }
 

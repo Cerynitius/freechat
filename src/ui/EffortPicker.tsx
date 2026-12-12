@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CaretDown, Check } from '@phosphor-icons/react'
+import { useMenuPosition } from './popover'
 import type { ReasoningEffort } from '@/state/types'
 
 const OPTIONS: { value: ReasoningEffort; label: string; hint: string }[] = [
@@ -18,6 +19,8 @@ interface Props {
 export function EffortPicker({ value, onChange }: Props): React.ReactElement {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement | null>(null)
+  const btnRef = useRef<HTMLButtonElement | null>(null)
+  const menuStyle = useMenuPosition(open, btnRef, 224)
 
   useEffect(() => {
     if (!open) return
@@ -40,6 +43,7 @@ export function EffortPicker({ value, onChange }: Props): React.ReactElement {
   return (
     <div ref={ref} className="relative">
       <button
+        ref={btnRef}
         type="button"
         className="tag cursor-pointer normal-case"
         onClick={() => setOpen((v) => !v)}
@@ -50,10 +54,11 @@ export function EffortPicker({ value, onChange }: Props): React.ReactElement {
         <CaretDown size={11} weight="bold" />
       </button>
 
-      {open && (
+      {open && menuStyle && (
         <div
           role="listbox"
-          className="absolute bottom-full left-0 z-30 mb-1 w-56 rounded-md border border-line bg-surface p-1 shadow-[0_2px_8px_rgba(0,0,0,0.04)]"
+          style={menuStyle}
+          className="z-30 rounded-md border border-line bg-surface p-1 shadow-[0_2px_8px_rgba(0,0,0,0.04)]"
         >
           {OPTIONS.map((o) => {
             return (

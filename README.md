@@ -465,7 +465,7 @@ curl https://freechat.truthailabs.com/v1/chat/completions \
 
 - Weekly pass: ¥20 for 7 days, unmetered, at most 4 requests in flight per key.
 - Pay as you go, per million tokens: input $0.60, cached input $0.03, output $3.60. Top-ups are paid in CNY at the day's USD rate. A weekly pass and a balance can be held together; the balance is used once the pass expires.
-- Web chat: with a paid key saved, the uncensored switch under the input box sends the chat to the uncensored model.
+- Web chat: the model picker under the input box always lists `qwen4-35b-uncsr`; it is greyed out until a paid key is saved, then choosing it sends the chat to the uncensored model.
 - API: same base URLs as above, with `Authorization: Bearer fcp-…`; the model is always `qwen4-35b-uncsr`. `GET /v1/key` returns the pass expiry, balance and usage. Without a pass and with no balance left, requests get 402.
 
 ## Deployment
