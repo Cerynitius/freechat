@@ -59,7 +59,8 @@ export const ORDER_TTL_MS = 2 * 3600 * 1000
 export function loadOrder(): Order | null {
   try {
     const o = JSON.parse(localStorage.getItem(ORDER_STORE) || 'null') as Order | null
-    return o && o.order_id && Date.now() - o.at < ORDER_TTL_MS + 600_000 ? o : null
+    // 多留一个小时：过了二维码有效期也要再问一次服务器（可能最后一刻付了），由服务器说过期才丢
+    return o && o.order_id && Date.now() - o.at < ORDER_TTL_MS + 3_600_000 ? o : null
   } catch {
     return null
   }
@@ -124,6 +125,18 @@ export async function claimBonus(forKey: string): Promise<BonusResult> {
     if (body.includes('token_')) res = await post((await refreshToken()) || undefined)
   }
   return json<BonusResult>(res)
+}
+
+/** 关单：换档位、不付了时先在微信那边关掉旧二维码；已经付了的话返回 paid（新 key 订单带 key） */
+export async function closeOrder(o: Order): Promise<OrderStatus> {
+  return json<OrderStatus>(
+    await fetchEndpoint('/pay/close', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ order_id: o.order_id, order_token: o.order_token }),
+      cache: 'no-store',
+    }),
+  )
 }
 
 export async function orderStatus(o: Order): Promise<OrderStatus> {

@@ -639,6 +639,26 @@ async function runPaid(request, body, acc, billing, upstreamUrl, headers, cors) 
   const can = billing.canStart(acc)
   if (!can.ok) return fail(402, 'insufficient_quota', 'insufficient_balance', '付费 key 余额不足、周卡也不在有效期内：请充值或续周卡')
   const slot = billing.acquire(acc)
+  if (!slot.error && !can.plan) {
+    // 按量：按「输入估算 + 输出上限」预留余额，并发的请求只能用没被预留的部分
+    const want = Number(body.max_tokens ?? body.max_completion_tokens) || 0
+    // 输入按上限预留：UTF-8 字节数（一个 token 至少一个字节），工具定义也算，图片每张按 16384 token
+    const resv = billing.reserve(acc, inputSize(body).upper, want)
+    if (resv.error) {
+      slot.release()
+      return fail(402, 'insufficient_quota', 'insufficient_balance', '付费 key 剩余余额不够这次请求（同时在跑的请求已经预留了一部分）：请充值、续周卡，或者等前面的请求结束')
+    }
+    const release = slot.release
+    let unreserved = false
+    slot.release = () => {
+      release()
+      if (!unreserved) {
+        unreserved = true
+        billing.unreserve(acc, resv.amount)
+      }
+    }
+    slot.cap = resv.cap
+  }
   if (slot.error) {
     const r = slot.error === 'key'
       ? fail(429, 'rate_limit_error', 'concurrency_limit', `每个付费 key 同时最多 ${billing.perKey} 个请求，等前面的跑完`)
@@ -656,16 +676,18 @@ async function runPaid(request, body, acc, billing, upstreamUrl, headers, cors) 
   }
   body.model = billing.model
   if (!can.plan) {
-    // 按量：输出上限不超过余额够买的 token 数
-    const cap = billing.maxOutput(acc)
-    for (const k of ['max_tokens', 'max_completion_tokens']) if (body[k] != null) body[k] = Math.min(Number(body[k]) || cap, cap)
+    // 按量：输出上限 = 预留时算好的（调用方要的和余额够买的取小）
+    const cap = slot.cap
+    for (const k of ['max_tokens', 'max_completion_tokens']) if (body[k] != null) body[k] = cap
     if (body.max_tokens == null && body.max_completion_tokens == null) body.max_tokens = cap
   }
-  // 计量要 usage：流式请求替调用方打开 include_usage，它自己没要的话再把那个事件去掉
+  // 计量要 usage：流式请求替调用方打开 include_usage 和每块的累计 usage（断开时按已生成的结账），
+  // 它自己没要的再去掉
   const stream = body.stream === true
   const strip = stream && !(body.stream_options && body.stream_options.include_usage)
-  if (stream) body.stream_options = { include_usage: true }
-  const promptChars = estimateChars(body.messages)
+  const stripLive = stream && !(body.stream_options && body.stream_options.continuous_usage_stats)
+  if (stream) body.stream_options = { include_usage: true, continuous_usage_stats: true }
+  const estIn = inputSize(body).estimate
   headers.set('Accept-Encoding', 'identity')
   let res
   try {
@@ -688,26 +710,48 @@ async function runPaid(request, body, acc, billing, upstreamUrl, headers, cors) 
   const metered = meterBody(out.body, {
     stream,
     strip,
+    stripLive,
     drainMs: can.plan ? 0 : 10_000,
     abort: () => upstreamAbort.abort(),
     onEnd(usage, deltas) {
       slot.release()
-      // 没拿到 usage（调用方中途断开）：输入按字数估（约 3 字 1 token），输出按收到的片段数（每段至少 1 token）
+      // 没拿到 usage（第一块之前就断开 / 非流式中途断开）：输入按字节估，输出按收到的片段数（每段至少 1 token）
       if (usage) billing.charge(acc, usage, can.plan, false)
-      else billing.charge(acc, { prompt: Math.ceil(promptChars / 3), cached: 0, completion: deltas }, can.plan, true)
+      else billing.charge(acc, { prompt: estIn, cached: 0, completion: deltas }, can.plan, true)
     },
   })
   return new Response(metered, { status: out.status, statusText: out.statusText, headers: out.headers })
 }
 
-/** 消息里的文字长度（图片按 3000 字算），只在拿不到 usage 时用来估输入 token */
-function estimateChars(messages) {
-  let n = 0
-  for (const m of messages || []) {
-    if (typeof m.content === 'string') n += m.content.length
-    else if (Array.isArray(m.content)) for (const p of m.content) n += p && p.type === 'text' ? String(p.text || '').length : 3000
+/**
+ * 请求的输入有多大：消息（含 tool_calls 等字段）和工具定义按 JSON 的 UTF-8 字节数，图片等非文字块另计。
+ * upper = 一定不少于真实 token 数（字节级 BPE 每个 token 至少一个字节），预留余额用；
+ * estimate = 大致的 token 数（约 3 字节 1 token），拿不到 usage 时结账用。
+ */
+function inputSize(body) {
+  const enc = new TextEncoder()
+  let bytes = 0
+  let images = 0
+  for (const m of body.messages || []) {
+    if (!m || typeof m !== 'object') continue
+    const { content, ...rest } = m
+    bytes += enc.encode(JSON.stringify(rest)).length
+    if (typeof content === 'string') bytes += enc.encode(content).length
+    else if (Array.isArray(content)) {
+      for (const p of content) {
+        if (p && p.type === 'text') bytes += enc.encode(String(p.text || '')).length
+        else images++
+      }
+    }
   }
-  return n
+  for (const k of ['tools', 'functions', 'tool_choice', 'response_format']) {
+    if (body[k] != null) bytes += enc.encode(JSON.stringify(body[k])).length
+  }
+  const n = (body.messages || []).length
+  return {
+    upper: bytes + images * 16384 + 16 * n + 96,
+    estimate: Math.ceil(bytes / 3) + images * 1500 + 16 * n + 96,
+  }
 }
 
 async function handlePay(request, path, config, billing, cors) {
@@ -721,7 +765,7 @@ async function handlePay(request, path, config, billing, cors) {
   if (path === '/pay/notify') {
     if (request.method !== 'POST') return new Response('', { status: 405 })
     const text = (await request.text()).slice(0, 16 * 1024)
-    const ok = billing.handleNotify(text)
+    const ok = await billing.handleNotify(text)
     return new Response(ok ? NOTIFY_OK : NOTIFY_FAIL, { status: 200, headers: { 'Content-Type': 'text/xml; charset=utf-8' } })
   }
   if (path === '/pay/products') {
@@ -771,6 +815,11 @@ async function handlePay(request, path, config, billing, cors) {
       acc = auth.acc
     }
     const r = await billing.claimBonus({ acc, ip })
+    if (r.error) return fail(r.status || 400, r.error, r.message)
+    return res(200, r)
+  }
+  if (path === '/pay/close') {
+    const r = await billing.closeOrder(body.order_id, body.order_token)
     if (r.error) return fail(r.status || 400, r.error, r.message)
     return res(200, r)
   }

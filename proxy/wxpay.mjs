@@ -38,7 +38,11 @@ export function parseXml(text) {
   const out = {}
   const re = /<([a-z_0-9]+)>(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*))<\/\1>/gi
   let m
-  while ((m = re.exec(body[1]))) out[m[1]] = m[2] !== undefined ? m[2] : m[3]
+  while ((m = re.exec(body[1]))) {
+    // 同名字段出现两次就整条不认（签名按哪一个算会有歧义）
+    if (Object.hasOwn(out, m[1])) throw new Error(`duplicate field ${m[1]}`)
+    out[m[1]] = m[2] !== undefined ? m[2] : m[3]
+  }
   return out
 }
 
@@ -98,9 +102,10 @@ export function createWxPay(cfg) {
       if (r.result_code !== 'SUCCESS') return { state: r.err_code === 'ORDERNOTEXIST' ? 'NOTEXIST' : 'ERROR', message: r.err_code_des }
       return { state: r.trade_state, total_fee: Number(r.total_fee), transaction_id: r.transaction_id, out_trade_no: r.out_trade_no }
     },
+    /** 关单：{ok: true} 或 {ok: false, code}（code = ORDERPAID 表示已经付了，关不掉） */
     async close(outTradeNo) {
       const r = await call('/pay/closeorder', { out_trade_no: outTradeNo })
-      return r.result_code === 'SUCCESS'
+      return r.result_code === 'SUCCESS' ? { ok: true } : { ok: false, code: r.err_code || 'FAIL' }
     },
     /**
      * 校验一条支付结果通知（微信 POST 过来的 XML）。
@@ -116,6 +121,7 @@ export function createWxPay(cfg) {
       if (!signOk(p, key)) return { ok: false, reason: 'bad sign' }
       if (p.appid !== appid || p.mch_id !== mchid) return { ok: false, reason: 'wrong merchant' }
       if (p.return_code !== 'SUCCESS' || p.result_code !== 'SUCCESS') return { ok: false, reason: 'not paid', ack: true }
+      if (p.fee_type && p.fee_type !== 'CNY') return { ok: false, reason: `fee_type ${p.fee_type}` }
       return { ok: true, outTradeNo: p.out_trade_no, totalFen: Number(p.total_fee), transactionId: p.transaction_id }
     },
   }

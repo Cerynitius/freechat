@@ -210,7 +210,10 @@
     window.fetch = (input, init) => {
       try {
         const u = typeof input === 'string' ? input : input instanceof URL ? input.href : input && input.url
-        if (u && uncOn() && /\/freechat\/v1\/chat\/completions$/.test(new URL(u, location.href).pathname)) {
+        const target = u ? new URL(u, location.href) : null
+        // 只发给本站和 Free Chat 的接口，别的站点哪怕路径一样也不带 key
+        if (target && uncOn() && (target.origin === location.origin || target.origin === new URL(SITE_DIRECT).origin) &&
+            /\/freechat\/v1\/chat\/completions$/.test(target.pathname)) {
           const headers = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined))
           headers.set('X-FC-Paid-Key', paidKey())
           init = { ...(init || {}), headers }
@@ -419,7 +422,8 @@
   const loadOrder = () => {
     try {
       const o = JSON.parse(localStorage.getItem(ORDER_STORE) || 'null')
-      return o && o.order_id && Date.now() - o.at < ORDER_TTL + 600000 ? o : null
+      // 多留一个小时：过了有效期也要再问一次服务器（可能最后一刻付了），由服务器说过期才丢
+      return o && o.order_id && Date.now() - o.at < ORDER_TTL + 3600000 ? o : null
     } catch {
       return null
     }
@@ -463,13 +467,39 @@
       )
     // 本地有 key 就一律给它续费 / 充值（查账户失败也不例外）；确认作废了才当没有 key
     const usable = () => !!paidKey() && acct !== 'invalid' && !(acct && acct.revoked)
-    const dropNewKeyOrder = () => {
-      // 有了 key（领赠金 / 粘贴）：没付的「新 key」订单作废，不然付了会再发一个 key 把它顶掉
-      if (order && !order.forKey) {
+    // 不要这张单了（换档位 / 不付了 / 有了 key）：先在微信那边关掉，旧二维码就付不了；
+    // 关的时候发现已经付了就按付款处理，返回 true
+    async function dropOrder(o) {
+      clearTimeout(timer)
+      try {
+        const st = await pj(
+          await fetch(`${PAY}/close`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ order_id: o.order_id, order_token: o.order_token }),
+            cache: 'no-store',
+          }),
+        )
+        if (st.status === 'paid') {
+          if (order && order.order_id === o.order_id) {
+            order = null
+            saveOrder(null)
+          }
+          if (st.key && !paidKey()) setPaid(st.key, true)
+          say(t('paidOk'))
+          await refreshAccount()
+          return true
+        }
+      } catch {}
+      if (order && order.order_id === o.order_id) {
         order = null
         saveOrder(null)
-        clearTimeout(timer)
       }
+      return false
+    }
+    const dropNewKeyOrder = () => {
+      // 有了 key（领赠金 / 粘贴）：没付的「新 key」订单作废，不然付了会再发一个 key 把它顶掉
+      if (order && !order.forKey) dropOrder(order)
     }
 
     async function refreshAccount() {
@@ -508,14 +538,8 @@
           return
         }
       } catch {}
-      if (order && Date.now() - order.at > ORDER_TTL) {
-        order = null
-        saveOrder(null)
-        say(t('orderGone'), true)
-        render()
-        return
-      }
-      timer = setTimeout(poll, 2000)
+      // 过期由服务器判断（它过期前会最后问一次微信）；过了有效期就查得慢一点
+      timer = setTimeout(poll, order && Date.now() - order.at > ORDER_TTL ? 15000 : 2000)
     }
 
     async function buy(kind, amount) {
@@ -523,8 +547,10 @@
       busy = true
       orderError = ''
       render()
-      const forKey = usable() ? paidKey() : ''
       try {
+        // 换档位：旧二维码先在微信那边关掉，免得付了旧的却丢了这张单（新 key 订单的 key 只能凭这张单取）
+        if (order && (await dropOrder(order))) return
+        const forKey = usable() ? paidKey() : ''
         const post = (token) => {
           const headers = { 'Content-Type': 'application/json' }
           if (token) headers['X-FC-Token'] = token
@@ -711,10 +737,8 @@
                 el('p', { class: 'fc-p' }, order.forKey ? t('scanRenew') : t('scan')),
                 el('p', { class: 'fc-p' }, busy ? t('qrSwitching') : t('waiting')),
                 order.forKey
-                  ? btn(t('cancelOrder'), () => {
-                      order = null
-                      saveOrder(null)
-                      clearTimeout(timer)
+                  ? btn(t('cancelOrder'), async () => {
+                      await dropOrder(order)
                       render()
                     })
                   : null,

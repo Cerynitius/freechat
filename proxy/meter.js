@@ -7,7 +7,7 @@
  * strip = 调用方没要 usage（我们替它打开的），那就把只有 usage 的那个事件去掉。
  * onEnd({prompt, cached, completion} | null, deltas) 只调一次：流结束、出错或调用方断开时。
  */
-export function meterBody(body, { stream, strip, onEnd, drainMs = 0, abort = () => {} }) {
+export function meterBody(body, { stream, strip, stripLive = false, onEnd, drainMs = 0, abort = () => {} }) {
   const reader = body.getReader()
   const dec = new TextDecoder()
   const enc = new TextEncoder()
@@ -23,16 +23,29 @@ export function meterBody(body, { stream, strip, onEnd, drainMs = 0, abort = () 
     if (!stream && !usage && whole) usage = pickUsage(whole)
     onEnd(usage, deltas)
   }
+  // 读一个事件：记下 usage（上游开了 continuous_usage_stats 时每块都带累计 usage，断开时按最后一块结账）。
+  // 返回要转给调用方的文本，'' = 不转
   const readEvent = (ev) => {
-    if (ev.includes('"usage"')) {
-      const m = /^data:\s*(\{[\s\S]*\})\s*$/m.exec(ev)
-      if (m) {
-        const u = pickUsage(m[1])
-        if (u) usage = u
-      }
-    }
     if (ev.includes('"delta"')) deltas++
-    return strip && ev.includes('"choices":[]') && ev.includes('"usage"')
+    if (!ev.includes('"usage"')) return ev
+    const m = /^data:\s*(\{[\s\S]*\})\s*$/m.exec(ev)
+    if (!m) return ev
+    let j
+    try {
+      j = JSON.parse(m[1])
+    } catch {
+      return ev
+    }
+    const u = pickUsageObj(j)
+    if (u) usage = u
+    const usageOnly = Array.isArray(j.choices) && j.choices.length === 0
+    if (usageOnly) return strip ? '' : ev
+    // 调用方没要每块的 usage（我们替它打开的）：从内容块里去掉
+    if (stripLive && j.usage !== undefined) {
+      delete j.usage
+      return `data: ${JSON.stringify(j)}`
+    }
+    return ev
   }
   // 断开后读到的块：只找 usage，不往下游送
   const absorb = (value) => {
@@ -57,7 +70,8 @@ export function meterBody(body, { stream, strip, onEnd, drainMs = 0, abort = () 
           }
           if (done) {
             if (stream && buf) {
-              if (!readEvent(buf)) ctl.enqueue(enc.encode(buf))
+              const t = readEvent(buf)
+              if (t) ctl.enqueue(enc.encode(t))
               buf = ''
             }
             finish()
@@ -73,7 +87,10 @@ export function meterBody(body, { stream, strip, onEnd, drainMs = 0, abort = () 
           const parts = buf.split(/\r?\n\r?\n/)
           buf = parts.pop()
           let out = ''
-          for (const ev of parts) if (!readEvent(ev)) out += `${ev}\n\n`
+          for (const ev of parts) {
+            const t = readEvent(ev)
+            if (t) out += `${t}\n\n`
+          }
           if (out) {
             ctl.enqueue(enc.encode(out))
             return
@@ -87,7 +104,8 @@ export function meterBody(body, { stream, strip, onEnd, drainMs = 0, abort = () 
     },
     cancel(reason) {
       cancelled = true
-      if (!drainMs || ended) {
+      // 流式且已经拿到累计 usage：按它结账，立刻停上游，不用再等
+      if (!drainMs || ended || (stream && usage)) {
         finish()
         abort()
         return reader.cancel(reason)
@@ -115,7 +133,15 @@ export function meterBody(body, { stream, strip, onEnd, drainMs = 0, abort = () 
 
 function pickUsage(json) {
   try {
-    const u = JSON.parse(json).usage
+    return pickUsageObj(JSON.parse(json))
+  } catch {
+    return null
+  }
+}
+
+function pickUsageObj(j) {
+  try {
+    const u = j && j.usage
     if (!u || typeof u.prompt_tokens !== 'number') return null
     return {
       prompt: u.prompt_tokens,

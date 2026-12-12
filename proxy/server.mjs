@@ -110,6 +110,7 @@ if (String(process.env.FC_PAID_FILE || '').trim()) {
     bonusCny: process.env.FC_BONUS_CNY ?? 5,
     bonusPerIpDays: process.env.FC_BONUS_PER_IP_DAYS || 7,
     bonusGlobalDay: process.env.FC_BONUS_GLOBAL_DAY || 200,
+    bonusPer48: Number(process.env.FC_BONUS_PER_48) || 3,
   })
   // 站长管理口（keys-admin.mjs paid …）：只收本机直连（没有 nginx 加的 X-Real-IP）+ 管理口令
   adminToken = read('FC_ADMIN_TOKEN_FILE')

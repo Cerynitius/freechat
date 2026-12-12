@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Copy, Eye, EyeSlash, Gift, X } from '@phosphor-icons/react'
 import {
   claimBonus,
+  closeOrder,
   createOrder,
   getAccount,
   getProducts,
@@ -12,6 +13,7 @@ import {
   saveOrder,
   type Account,
   type Order,
+  type OrderStatus,
   type Products,
 } from '@/lib/paid'
 import { useApp } from '@/state/store'
@@ -59,51 +61,69 @@ export function PaidPanel(): React.ReactElement {
     void refreshAccount(paidKey)
   }, [paidKey, refreshAccount])
 
-  // 有没付完的订单：每 2 秒查一次，付了就收 key / 刷新余额
+  // 订单付了：新 key 订单收下 key，续费 / 充值刷新余额
+  const onPaid = useCallback(
+    (o: Order, s: OrderStatus): void => {
+      saveOrder(null)
+      setOrder(null)
+      if (s.key) {
+        updateSettings({ paidKey: s.key, uncensored: true })
+        setShown(true)
+        pushToast({ text: '付款成功：去审查版 key 已生成，保存在这个浏览器里，聊天已切到去审查版', tone: 'ok' })
+      } else {
+        pushToast({ text: o.kind === 'week' ? '付款成功：周卡已加到当前 key' : '付款成功：余额已充到当前 key', tone: 'ok' })
+        void refreshAccount(o.forKey)
+      }
+    },
+    [pushToast, refreshAccount, updateSettings],
+  )
+
+  // 有没付完的订单：每 2 秒查一次。过期由服务器判断（它过期前会最后问一次微信）
   useEffect(() => {
     if (!order) return
     let stop = false
     const tick = async (): Promise<void> => {
       if (stop) return
-      if (Date.now() - order.at > ORDER_TTL_MS) {
-        saveOrder(null)
-        setOrder(null)
-        pushToast({ text: '二维码已过期，重新下单吧', tone: 'warn' })
-        return
-      }
       try {
         const s = await orderStatus(order)
         if (stop) return
-        if (s.status === 'paid') {
-          saveOrder(null)
-          setOrder(null)
-          if (s.key) {
-            updateSettings({ paidKey: s.key, uncensored: true })
-            setShown(true)
-            pushToast({ text: '付款成功：去审查版 key 已生成，保存在这个浏览器里，聊天已切到去审查版', tone: 'ok' })
-          } else {
-            pushToast({ text: order.kind === 'week' ? '付款成功：周卡已加到当前 key' : '付款成功：余额已充到当前 key', tone: 'ok' })
-            void refreshAccount(order.forKey)
-          }
-          return
-        }
+        if (s.status === 'paid') return onPaid(order, s)
         if (s.status === 'closed' || s.status === 'expired') {
           saveOrder(null)
           setOrder(null)
-          pushToast({ text: '订单已关闭', tone: 'warn' })
+          pushToast({ text: s.status === 'expired' ? '二维码已过期，重新下单吧' : '订单已关闭', tone: 'warn' })
           return
         }
       } catch {
         // 网络抖动：下一轮再查
       }
-      timer = window.setTimeout(() => void tick(), 2000)
+      timer = window.setTimeout(() => void tick(), Date.now() - order.at > ORDER_TTL_MS ? 15000 : 2000)
     }
     let timer = window.setTimeout(() => void tick(), 1500)
     return () => {
       stop = true
       window.clearTimeout(timer)
     }
-  }, [order, pushToast, refreshAccount, updateSettings])
+  }, [order, pushToast, onPaid])
+
+  /** 不要这张单了（换档位 / 不付了）：先在微信那边关掉；关的时候发现已经付了就按付款处理，返回 true */
+  const dropOrder = useCallback(
+    async (o: Order): Promise<boolean> => {
+      try {
+        const s = await closeOrder(o)
+        if (s.status === 'paid') {
+          onPaid(o, s)
+          return true
+        }
+      } catch {
+        // 关单失败：二维码 2 小时后自己失效；服务器每分钟查一次没结果的单，付了也会入账
+      }
+      saveOrder(null)
+      setOrder((cur) => (cur && cur.order_id === o.order_id ? null : cur))
+      return false
+    },
+    [onPaid],
+  )
 
   const copy = (text: string, what: string): void => {
     void navigator.clipboard.writeText(text).then(
@@ -120,6 +140,8 @@ export function PaidPanel(): React.ReactElement {
       setBusy(true)
       setOrderError('')
       try {
+        // 换档位：旧二维码先在微信那边关掉，免得付了旧的却丢了这张单（新 key 订单的 key 只能凭这张单取）
+        if (order && (await dropOrder(order))) return
         const o = await createOrder(kind, usd, usable ? paidKey : '')
         saveOrder(o)
         setOrder(o)
@@ -129,7 +151,7 @@ export function PaidPanel(): React.ReactElement {
         setBusy(false)
       }
     },
-    [paidKey, usable],
+    [paidKey, usable, order, dropOrder],
   )
 
   // 还没有付费 key：打开就给周卡的二维码（扫码就能买），选别的档位再换
@@ -146,10 +168,7 @@ export function PaidPanel(): React.ReactElement {
       const r = await claimBonus(usable ? paidKey : '')
       if (r.key) {
         // 新 key：没付的「新 key」订单作废，不然付了会再发一个 key 把这个顶掉
-        if (order && !order.forKey) {
-          saveOrder(null)
-          setOrder(null)
-        }
+        if (order && !order.forKey) void dropOrder(order)
         updateSettings({ paidKey: r.key, uncensored: true })
         setShown(true)
         pushToast({ text: `已领取 ¥${r.cny} 赠金（${money(r.usd)}）：付费 key 已保存在这个浏览器里，聊天已切到去审查版`, tone: 'ok' })
@@ -176,10 +195,7 @@ export function PaidPanel(): React.ReactElement {
       return
     }
     // 粘贴了已有的 key：没付的「新 key」订单作废，免得付了再发一个新 key 把它顶掉
-    if (order && !order.forKey) {
-      saveOrder(null)
-      setOrder(null)
-    }
+    if (order && !order.forKey) void dropOrder(order)
     updateSettings({ paidKey: key.toLowerCase(), uncensored: true })
     setDraft('')
     setPasting(false)
@@ -335,10 +351,7 @@ export function PaidPanel(): React.ReactElement {
                     <button
                       type="button"
                       className="btn btn-ghost settings-btn mt-2"
-                      onClick={() => {
-                        saveOrder(null)
-                        setOrder(null)
-                      }}
+                      onClick={() => void dropOrder(order)}
                     >
                       <X size={14} weight="bold" />
                       不付了

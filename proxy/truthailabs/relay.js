@@ -19,7 +19,7 @@ export const ORIGIN_PORT = 1920
 /** 发给源站的 Host：让 nginx 选中只含 Free Chat 路径的 fcapi server（按 IP 连、不带 SNI 时默认会落到整台 :1920 的 server） */
 const ORIGIN_NAME = 'fcapi.ruixiuzhang.com'
 /** 网页聊天这条转发只放行这些路径 */
-const SITE_PATHS = [/^\/freechat\/v1\/chat\/completions$/, /^\/freechat\/tools\/[A-Za-z0-9_-]+$/, /^\/freechat\/keys$/, /^\/freechat\/api\/v1\/[A-Za-z0-9/_-]+$/, /^\/freechat\/pay\/(products|order|status|account|notify|bonus)$/]
+const SITE_PATHS = [/^\/freechat\/v1\/chat\/completions$/, /^\/freechat\/tools\/[A-Za-z0-9_-]+$/, /^\/freechat\/keys$/, /^\/freechat\/api\/v1\/[A-Za-z0-9/_-]+$/, /^\/freechat\/pay\/(products|order|status|account|notify|bonus|close)$/]
 const MAX_BODY = 32 * 1024 * 1024
 const IDLE_MS = 60_000
 const MAX_IDLE = 8
