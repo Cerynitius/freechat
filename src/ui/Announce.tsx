@@ -77,7 +77,7 @@ export function Announce(): React.ReactElement | null {
           <div className="dialog__body">
             <section>
               <p className="text-[13.5px] leading-[1.7] text-ink-2">
-                到今天 {hhmm} 为止，<span className="font-mono text-[12.5px]">{products.model}</span>
+                到今天 {hhmm} 为止，<span className="font-mono text-[12.5px]">{products.model}</span>{' '}
                 不用付费 key 也能用：在输入框下面的模型里选它就行。已经有付费 key 的，这段时间也不扣余额。
               </p>
               <div className="mt-4 flex justify-end gap-2">
