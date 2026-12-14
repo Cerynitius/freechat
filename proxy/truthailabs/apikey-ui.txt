@@ -119,6 +119,10 @@
     modelHintPaid: ['去审查版，付费', 'Uncensored, paid'],
     modelHintLocked: ['去审查版，付费或领取赠金后可选（设置 → 去审查版）', 'Uncensored, available after purchase or the free credit (Settings → Uncensored)'],
     pickModel: ['选择模型', 'Choose model'],
+    modelHintPromo: ['去审查版，限时免费到 {h}', 'Uncensored, free until {h}'],
+    promoTitle: ['去审查版今天限时免费', 'Uncensored model is free today'],
+    promoBody: ['到今天 {h} 为止，{m} 不用付费 key 也能用：在输入框下面的模型里选它就行。已经有付费 key 的，这段时间也不扣余额。', 'Until {h} today, {m} works without a paid key: pick it in the model menu under the input box. Paid keys are not charged during this time.'],
+    promoUse: ['现在就用', 'Use it now'],
   }
   const t = (k, vars) => {
     let s = T[k][zh() ? 0 : 1]
@@ -203,7 +207,11 @@
 
   // 付费 key 和「聊天用去审查版」开关：存在这个浏览器里
   const paidKey = () => localStorage.getItem(PAID_STORE) || ''
-  const uncOn = () => !!paidKey() && localStorage.getItem(UNC_STORE) === '1'
+  // 限时免费（/pay/products 的 free_until）：期间不带付费 key 也能选去审查版，请求头放 "promo"
+  let promoUntil = 0
+  const promoOn = () => Date.now() < promoUntil
+  const hhmm = () => new Date(promoUntil).toLocaleTimeString(zh() ? 'zh-CN' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
+  const uncOn = () => (!!paidKey() || promoOn()) && localStorage.getItem(UNC_STORE) === '1'
   const listeners = new Set()
   const notify = () => listeners.forEach((fn) => fn())
   const setPaid = (key, unc) => {
@@ -225,7 +233,7 @@
         if (target && uncOn() && (target.origin === location.origin || target.origin === new URL(SITE_DIRECT).origin) &&
             /\/freechat\/v1\/chat\/completions$/.test(target.pathname)) {
           const headers = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined))
-          headers.set('X-FC-Paid-Key', paidKey())
+          headers.set('X-FC-Paid-Key', paidKey() || 'promo')
           init = { ...(init || {}), headers }
         }
       } catch {}
@@ -906,6 +914,7 @@
     b.addEventListener('click', () => {
       if (menu) return close()
       const paid = !!paidKey()
+      const usable = paid || promoOn()
       const cur = uncOn() ? PAID_MODEL : FREE_MODEL
       const opt = (model, hint, disabled) => {
         const o = el(
@@ -925,11 +934,11 @@
         'div',
         { class: 'fc-menu', role: 'listbox' },
         opt(FREE_MODEL, t('modelHintFree'), false),
-        opt(PAID_MODEL, paid ? t('modelHintPaid') : t('modelHintLocked'), !paid),
+        opt(PAID_MODEL, promoOn() ? t('modelHintPromo', { h: hhmm() }) : paid ? t('modelHintPaid') : t('modelHintLocked'), !usable),
       )
       document.body.append(menu)
       // 有付费 key：菜单里直接显示周卡到期和余额
-      if (paid) {
+      if (paid && !promoOn()) {
         const hint = menu.querySelectorAll('.fc-opt-h')[1]
         fetch(`${PAY}/account`, { headers: { 'X-FC-Paid-Key': paidKey() }, cache: 'no-store' })
           .then((r) => (r.ok ? r.json() : null))
@@ -1006,15 +1015,23 @@
   // 打开页面时弹一次「去审查版上线了」：没有付费 key、没看过、在线支付开着才弹；点「去试用」打开设置 → 去审查版
   const SEEN = 'freechat.notice.uncsr'
   let wantPaidTab = false
+  const PROMO_SEEN = 'freechat.notice.promo'
   async function notice() {
-    if (paidKey() || localStorage.getItem(SEEN)) return
     let p
     try {
       p = await (await fetch(`${PAY}/products`, { cache: 'no-store' })).json()
     } catch {
       return
     }
-    if (!p || !p.pay_enabled || localStorage.getItem(SEEN)) return
+    if (p && p.free_until) {
+      promoUntil = Date.parse(p.free_until) || 0
+      notify()
+      // 到点把去审查版收回去（模型标签跟着刷新）
+      const left = promoUntil - Date.now()
+      if (left > 0) setTimeout(notify, Math.min(left + 500, 2 ** 31 - 1))
+      if (promoOn() && localStorage.getItem(PROMO_SEEN) !== p.free_until) return promoNotice(p)
+    }
+    if (paidKey() || !p || !p.pay_enabled || localStorage.getItem(SEEN)) return
     let layer
     const close = () => {
       localStorage.setItem(SEEN, '1')
@@ -1064,6 +1081,48 @@
               },
               t('noticeTry'),
             ),
+          ),
+        ),
+      ),
+    )
+    document.body.append(layer)
+    document.addEventListener('keydown', esc, true)
+  }
+
+  function promoNotice(p) {
+    let layer
+    const close = () => {
+      localStorage.setItem(PROMO_SEEN, p.free_until)
+      layer.remove()
+      document.removeEventListener('keydown', esc, true)
+    }
+    const esc = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        close()
+      }
+    }
+    layer = el(
+      'div',
+      { class: 'dialog-layer', on: { mousedown: (e) => e.target === layer && close() } },
+      el(
+        'div',
+        { class: 'dialog fc-notice', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('promoTitle') },
+        el(
+          'div',
+          { class: 'dialog__head' },
+          el('h2', { class: 'font-serif text-[18px] text-ink' }, t('promoTitle')),
+          el('button', { type: 'button', class: 'btn btn-ghost btn-icon', 'aria-label': 'close', on: { click: close } }, icon(XMARK, 16)),
+        ),
+        el(
+          'div',
+          { class: 'dialog__body fc-notice-body' },
+          el('p', { class: 'fc-p' }, t('promoBody', { h: hhmm(), m: p.model })),
+          el(
+            'div',
+            { class: 'fc-notice-btns' },
+            el('button', { type: 'button', class: 'btn btn-ghost settings-btn', on: { click: close } }, t('noticeOk')),
+            el('button', { type: 'button', class: 'btn btn-primary settings-btn', on: { click: () => { close(); setPaid(paidKey(), true) } } }, t('promoUse')),
           ),
         ),
       ),

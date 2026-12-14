@@ -1,5 +1,6 @@
 import { API_KEY, BASE_URL, FALLBACK_PROXY_URL, PROXY_URL } from '@/config'
 import { currentToken, refreshToken } from './guard'
+import { promoActive } from './promo'
 import { useApp } from '@/state/store'
 
 export type ApiErrorKind = 'network' | 'http' | 'parse' | 'abort'
@@ -93,6 +94,7 @@ export function buildHeaders(): Record<string, string> {
   // 去审查付费版：服务端按这个 key 换模型、计费
   const { paidKey, uncensored } = useApp.getState().settings
   if (uncensored && paidKey) h['X-FC-Paid-Key'] = paidKey
+  else if (uncensored && promoActive()) h['X-FC-Paid-Key'] = 'promo'
   return h
 }
 

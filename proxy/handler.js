@@ -500,6 +500,14 @@ export async function handleRequest(request, env) {
     if (!out.ok) return jsonResponse(400, { error: { type: 'invalid_request', message: out.message } }, cors)
     // 设置里填了付费 key：同样的固定参数，换成去审查模型，按付费 key 计费
     const paidKey = request.headers.get('X-FC-Paid-Key')
+    // 限时免费期间网页不带 key 选去审查版：头里放 "promo"，按 IP 当一个临时账户（不存盘、不计费），占付费总并发
+    if (paidKey === 'promo' && billing) {
+      if (!billing.freeActive()) {
+        return jsonResponse(402, { error: { type: 'insufficient_quota', code: 'promo_ended', message: '去审查版限时免费已结束，请在设置里购买周卡或领取赠金' } }, cors)
+      }
+      init.headers.set('Content-Type', 'application/json')
+      return runPaid(request, out.body, { id: 'promo:' + clientIp(request, config), balance: 0, promo: true }, billing, upstreamUrl, init.headers, cors)
+    }
     if (paidKey && billing) {
       const auth = billing.authenticate(paidKey, clientIp(request, config))
       if (auth.error) {

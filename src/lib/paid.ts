@@ -2,6 +2,7 @@
  * 去审查付费版：价目、下单、查单、查账户。接口在代理的 /pay/*（下单要先过人机校验）。
  */
 import { fetchEndpoint } from './api'
+import { setPromoUntil } from './promo'
 import { currentToken, refreshToken } from './guard'
 
 export const PAID_MODEL = 'qwen4-35b-uncsr'
@@ -17,6 +18,8 @@ export interface Products {
   pay_enabled: boolean
   /** 赠金：点一下领 cny 元（折成 usd 美元记进余额）；null = 没有赠金 */
   bonus: { cny: number; usd: number } | null
+  /** 限时免费截止时间（ISO）；不在限时免费期间为 null */
+  free_until?: string | null
 }
 
 export interface Account {
@@ -78,7 +81,9 @@ async function json<T>(res: Response): Promise<T> {
 }
 
 export async function getProducts(): Promise<Products> {
-  return json<Products>(await fetchEndpoint('/pay/products', { cache: 'no-store' }))
+  const p = await json<Products>(await fetchEndpoint('/pay/products', { cache: 'no-store' }))
+  setPromoUntil(p.free_until)
+  return p
 }
 
 export const money = (usd: number): string => `$${usd.toFixed(usd !== 0 && Math.abs(usd) < 0.01 ? 4 : 2)}`

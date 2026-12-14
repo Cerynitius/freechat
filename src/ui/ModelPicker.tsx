@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { CaretDown, Check } from '@phosphor-icons/react'
 import { useMenuPosition } from './popover'
 import { useApp } from '@/state/store'
-import { day, getAccount, money, type Account } from '@/lib/paid'
+import { day, getAccount, getProducts, money, type Account } from '@/lib/paid'
+import { promoActive, promoUntil } from '@/lib/promo'
 
 const FREE_MODEL = 'qwen4-35b'
 const PAID_MODEL = 'qwen4-35b-uncsr'
@@ -20,7 +21,27 @@ export function ModelPicker(): React.ReactElement {
   const uncensored = useApp((s) => s.settings.uncensored)
   const updateSettings = useApp((s) => s.updateSettings)
   const paid = Boolean(paidKey)
-  const current = paid && uncensored ? PAID_MODEL : FREE_MODEL
+  // 限时免费：页面打开时拿一次价目（带截止时间），到点重新渲染一次把去审查版收回去
+  const [promo, setPromo] = useState(promoActive())
+  useEffect(() => {
+    let stop = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    getProducts().then(
+      () => {
+        if (stop) return
+        setPromo(promoActive())
+        const left = promoUntil() - Date.now()
+        if (left > 0) timer = setTimeout(() => setPromo(promoActive()), Math.min(left + 500, 2 ** 31 - 1))
+      },
+      () => {},
+    )
+    return () => {
+      stop = true
+      if (timer) clearTimeout(timer)
+    }
+  }, [])
+  const usable = paid || promo
+  const current = usable && uncensored ? PAID_MODEL : FREE_MODEL
   // 有付费 key：打开菜单时查一次周卡和余额，显示在去审查版那一项下面
   const [acc, setAcc] = useState<Account | null>(null)
   useEffect(() => {
@@ -60,8 +81,12 @@ export function ModelPicker(): React.ReactElement {
     { value: FREE_MODEL, hint: '免费', disabled: false },
     {
       value: PAID_MODEL,
-      hint: paid ? accLine : '去审查版，付费或领取赠金后可选（设置 → 去审查版）',
-      disabled: !paid,
+      hint: promo
+        ? `去审查版，限时免费到 ${new Date(promoUntil()).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}`
+        : paid
+          ? accLine
+          : '去审查版，付费或领取赠金后可选（设置 → 去审查版）',
+      disabled: !usable,
     },
   ]
 

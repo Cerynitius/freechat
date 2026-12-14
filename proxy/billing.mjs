@@ -42,6 +42,9 @@ export async function createBilling(file, opts = {}) {
   const bonusPerIpDays = Math.max(1, Number(opts.bonusPerIpDays) || 7)
   const bonusGlobalDay = Math.max(1, Number(opts.bonusGlobalDay) || 200)
   const maxFailures = Math.max(1, Number(opts.maxFailures) || 30)
+  // 限时免费（owner 12-14）：这个时间之前去审查版不要付费 key、付费 key 也不扣费
+  const freeUntilMs = Date.parse(String(opts.freeUntil || '')) || 0
+  const freeActive = () => Date.now() < freeUntilMs
   const rateUrl = opts.rateUrl === undefined ? 'https://open.er-api.com/v6/latest/USD' : opts.rateUrl
   const doFetch = opts.fetchImpl || fetch
   const log = opts.log || ((...a) => console.log('[billing]', ...a))
@@ -315,6 +318,7 @@ export async function createBilling(file, opts = {}) {
     perKey,
     price,
     payEnabled: Boolean(wx),
+    freeActive,
 
     /** 认证付费 key。key 是裸 key（fcp-…）或 "Bearer fcp-…" */
     authenticate(raw, ip) {
@@ -333,6 +337,7 @@ export async function createBilling(file, opts = {}) {
     },
     /** 能不能开始一个新请求：周卡有效或余额 > 0 */
     canStart(acc) {
+      if (freeActive()) return { ok: true, plan: true }
       if (planActive(acc)) return { ok: true, plan: true }
       if (acc.balance > 0) return { ok: true, plan: false }
       return { ok: false }
@@ -389,6 +394,11 @@ export async function createBilling(file, opts = {}) {
       const prompt = Math.max(0, Math.floor(usage.prompt || 0))
       const cached = Math.min(prompt, Math.max(0, Math.floor(usage.cached || 0)))
       const completion = Math.max(0, Math.floor(usage.completion || 0))
+      if (acc.promo) {
+        // 限时免费的临时账户：不存盘，只在日志里留一行用量
+        log('promo', acc.id.replace(/^promo:/, '').replace(/[.:][0-9a-f]+$/i, '.x'), 'in', prompt, 'out', completion)
+        return 0
+      }
       acc.uses = (acc.uses || 0) + 1
       acc.inTok = (acc.inTok || 0) + prompt
       acc.cachedTok = (acc.cachedTok || 0) + cached
@@ -420,6 +430,7 @@ export async function createBilling(file, opts = {}) {
         max_concurrent: perKey,
         pay_enabled: Boolean(wx),
         bonus: bonusCny > 0 ? { cny: bonusCny, usd: Math.floor((bonusCny / r) * 1e4) / 1e4 } : null,
+        free_until: freeActive() ? new Date(freeUntilMs).toISOString() : null,
       }
     },
 
