@@ -113,6 +113,8 @@ if (String(process.env.FC_PAID_FILE || '').trim()) {
     bonusPer48: Number(process.env.FC_BONUS_PER_48) || 3,
     // 限时免费：FC_FREE_UNTIL=ISO 时间，之前去审查版不要 key、不计费
     freeUntil: process.env.FC_FREE_UNTIL || '',
+    // 永久免费：FC_UNCSR_FREE=1
+    freeForever: /^(1|true|yes)$/i.test(process.env.FC_UNCSR_FREE || ''),
   })
   // 站长管理口（keys-admin.mjs paid …）：只收本机直连（没有 nginx 加的 X-Real-IP）+ 管理口令
   adminToken = read('FC_ADMIN_TOKEN_FILE')

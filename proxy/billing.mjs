@@ -44,7 +44,9 @@ export async function createBilling(file, opts = {}) {
   const maxFailures = Math.max(1, Number(opts.maxFailures) || 30)
   // 限时免费（owner 12-14）：这个时间之前去审查版不要付费 key、付费 key 也不扣费
   const freeUntilMs = Date.parse(String(opts.freeUntil || '')) || 0
-  const freeActive = () => Date.now() < freeUntilMs
+  // 永久免费（owner 12-16 「去审查完全免费 限流和普通同样」）：不要付费 key、不计费、不再卖周卡和赠金
+  const freeForever = Boolean(opts.freeForever)
+  const freeActive = () => freeForever || Date.now() < freeUntilMs
   const rateUrl = opts.rateUrl === undefined ? 'https://open.er-api.com/v6/latest/USD' : opts.rateUrl
   const doFetch = opts.fetchImpl || fetch
   const log = opts.log || ((...a) => console.log('[billing]', ...a))
@@ -317,8 +319,9 @@ export async function createBilling(file, opts = {}) {
     model: PAID_MODEL,
     perKey,
     price,
-    payEnabled: Boolean(wx),
+    payEnabled: Boolean(wx) && !freeForever,
     freeActive,
+    freeForever,
 
     /** 认证付费 key。key 是裸 key（fcp-…）或 "Bearer fcp-…" */
     authenticate(raw, ip) {
@@ -367,6 +370,8 @@ export async function createBilling(file, opts = {}) {
       else reserved.delete(acc.id)
     },
     acquire(acc) {
+      // 永久免费的网页临时账户：限流和免费版一样，只靠 nginx 的每 IP 并发 1，不占付费总并发
+      if (acc.promo && freeForever) return { release() {} }
       if ((active.get(acc.id) || 0) >= perKey) return { error: 'key' }
       if (activeTotal >= globalMax) return { error: 'global' }
       activeTotal++
@@ -428,9 +433,10 @@ export async function createBilling(file, opts = {}) {
         topups: topups.map((usd) => ({ usd, cny: Math.ceil(usd * r * 100) / 100 })),
         usd_cny: Math.round(r * 1e4) / 1e4,
         max_concurrent: perKey,
-        pay_enabled: Boolean(wx),
-        bonus: bonusCny > 0 ? { cny: bonusCny, usd: Math.floor((bonusCny / r) * 1e4) / 1e4 } : null,
-        free_until: freeActive() ? new Date(freeUntilMs).toISOString() : null,
+        pay_enabled: Boolean(wx) && !freeForever,
+        bonus: bonusCny > 0 && !freeForever ? { cny: bonusCny, usd: Math.floor((bonusCny / r) * 1e4) / 1e4 } : null,
+        free_until: !freeForever && freeActive() ? new Date(freeUntilMs).toISOString() : null,
+        free: freeForever,
       }
     },
 
@@ -439,6 +445,7 @@ export async function createBilling(file, opts = {}) {
      * 返回 {key, usd, cny, account} 或 {status, error, message}
      */
     async claimBonus({ acc, ip }) {
+      if (freeForever) return { status: 409, error: 'free', message: '去审查版现在免费，不用领赠金' }
       if (!(bonusCny > 0)) return { status: 503, error: 'bonus_disabled', message: '赠金活动已结束' }
       ip = String(ip || '')
       if (!ip) return { status: 400, error: 'bad_request', message: '认不出来源网络' }
@@ -490,6 +497,7 @@ export async function createBilling(file, opts = {}) {
      * 返回 {order_id, order_token, code_url, cny, kind, usd} 或 {status, error, message}
      */
     async createOrder({ kind, usd, acc, ip }) {
+      if (freeForever) return { status: 409, error: 'free', message: '去审查版现在免费，不用购买' }
       if (!wx) return { status: 503, error: 'pay_disabled', message: '在线支付暂未开通' }
       pruneOrders()
       const now = Date.now()

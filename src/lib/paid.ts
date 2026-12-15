@@ -20,6 +20,8 @@ export interface Products {
   bonus: { cny: number; usd: number } | null
   /** 限时免费截止时间（ISO）；不在限时免费期间为 null */
   free_until?: string | null
+  /** 去审查版永久免费：不用付费 key，限流和免费版一样，不卖周卡和赠金 */
+  free?: boolean
 }
 
 export interface Account {
@@ -82,7 +84,7 @@ async function json<T>(res: Response): Promise<T> {
 
 export async function getProducts(): Promise<Products> {
   const p = await json<Products>(await fetchEndpoint('/pay/products', { cache: 'no-store' }))
-  setPromoUntil(p.free_until)
+  setPromoUntil(p.free_until, p.free)
   return p
 }
 

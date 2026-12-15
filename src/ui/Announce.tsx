@@ -7,6 +7,8 @@ import { getProducts, type Products } from '@/lib/paid'
 const SEEN = 'freechat.notice.uncsr'
 // 限时免费的通知按截止时间各记一次，下次再办活动还会弹
 const PROMO_SEEN = 'freechat.notice.promo'
+// 去审查版永久免费的通知只弹一次
+const FREE_SEEN = 'freechat.notice.uncsrfree'
 
 /**
  * 打开页面时弹一次「去审查版上线了」：点「去试用」打开设置 → 去审查版，点「知道了」或关掉就不再弹。
@@ -24,6 +26,12 @@ export function Announce(): React.ReactElement | null {
     getProducts().then(
       (p) => {
         if (stop) return
+        if (p.free) {
+          if (localStorage.getItem(FREE_SEEN)) return
+          setProducts(p)
+          setOpen(true)
+          return
+        }
         if (p.free_until && localStorage.getItem(PROMO_SEEN) !== p.free_until) {
           setProducts(p)
           setOpen(true)
@@ -54,11 +62,54 @@ export function Announce(): React.ReactElement | null {
   if (!open || !products) return null
   const promoEnd = products.free_until
   function close(): void {
-    if (promoEnd) localStorage.setItem(PROMO_SEEN, promoEnd)
+    if (products?.free) localStorage.setItem(FREE_SEEN, '1')
+    else if (promoEnd) localStorage.setItem(PROMO_SEEN, promoEnd)
     else localStorage.setItem(SEEN, '1')
     setOpen(false)
   }
   const bonus = products.bonus
+
+  if (products.free) {
+    return createPortal(
+      <div className="dialog-layer" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+        <div className="dialog dialog--notice" role="dialog" aria-modal="true" aria-label="去审查版免费开放">
+          <div className="dialog__head">
+            <h2 className="flex items-center gap-2 font-serif text-[18px] tracking-[-0.01em] text-ink">
+              <LockOpen size={18} weight="bold" />
+              去审查版免费开放
+            </h2>
+            <button type="button" className="btn btn-ghost btn-icon" onClick={close} aria-label="关闭">
+              <X size={16} weight="bold" />
+            </button>
+          </div>
+          <div className="dialog__body">
+            <section>
+              <p className="text-[13.5px] leading-[1.7] text-ink-2">
+                <span className="font-mono text-[12.5px]">{products.model}</span>{' '}
+                现在免费，不用付费 key：在输入框下面的模型里选它就行。API 用普通的 API Key，把 model 设成它。
+              </p>
+              <div className="mt-4 flex justify-end gap-2">
+                <button type="button" className="btn btn-ghost settings-btn" onClick={close}>
+                  知道了
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary settings-btn"
+                  onClick={() => {
+                    close()
+                    updateSettings({ uncensored: true })
+                  }}
+                >
+                  现在就用
+                </button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>,
+      document.body,
+    )
+  }
 
   if (promoEnd) {
     const hhmm = new Date(promoEnd).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })

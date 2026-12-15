@@ -3,7 +3,7 @@ import { CaretDown, Check } from '@phosphor-icons/react'
 import { useMenuPosition } from './popover'
 import { useApp } from '@/state/store'
 import { day, getAccount, getProducts, money, type Account } from '@/lib/paid'
-import { promoActive, promoUntil } from '@/lib/promo'
+import { promoActive, promoForever, promoUntil } from '@/lib/promo'
 
 const FREE_MODEL = 'qwen4-35b'
 const PAID_MODEL = 'qwen4-35b-uncsr'
@@ -81,7 +81,9 @@ export function ModelPicker(): React.ReactElement {
     { value: FREE_MODEL, hint: '免费', disabled: false },
     {
       value: PAID_MODEL,
-      hint: promo
+      hint: promo && promoForever()
+        ? '去审查版，免费'
+        : promo
         ? `去审查版，限时免费到 ${new Date(promoUntil()).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}`
         : paid
           ? accLine

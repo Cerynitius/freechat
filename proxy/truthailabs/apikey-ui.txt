@@ -123,6 +123,10 @@
     promoTitle: ['去审查版今天限时免费', 'Uncensored model is free today'],
     promoBody: ['到今天 {h} 为止，{m} 不用付费 key 也能用：在输入框下面的模型里选它就行。已经有付费 key 的，这段时间也不扣余额。', 'Until {h} today, {m} works without a paid key: pick it in the model menu under the input box. Paid keys are not charged during this time.'],
     promoUse: ['现在就用', 'Use it now'],
+    modelHintUncFree: ['去审查版，免费', 'Uncensored, free'],
+    freeTitle: ['去审查版免费开放', 'The uncensored model is now free'],
+    freeBody: ['{m} 现在免费，不用付费 key：在输入框下面的模型里选它就行。API 用普通的 API Key，把 model 设成它。', '{m} is now free, no paid key needed: pick it in the model menu under the input box. For the API, use a normal API key and set model to it.'],
+    paidFreeIntro: ['去审查版是同一个 Qwen4-35B 去掉拒答后的版本（{m}），现在免费：不用付费 key，限流和免费版一样。API 用「API Key」页申请的普通 key（fc-…），把 model 设成 {m}。', 'The uncensored model ({m}) is the same Qwen4-35B with refusals removed. It is now free: no paid key needed, same limits as the normal model. For the API, use a normal key (fc-…) from the API Key tab and set model to {m}.'],
   }
   const t = (k, vars) => {
     let s = T[k][zh() ? 0 : 1]
@@ -209,7 +213,9 @@
   const paidKey = () => localStorage.getItem(PAID_STORE) || ''
   // 限时免费（/pay/products 的 free_until）：期间不带付费 key 也能选去审查版，请求头放 "promo"
   let promoUntil = 0
-  const promoOn = () => Date.now() < promoUntil
+  // 永久免费（/pay/products 的 free）
+  let promoForever = false
+  const promoOn = () => promoForever || Date.now() < promoUntil
   const hhmm = () => new Date(promoUntil).toLocaleTimeString(zh() ? 'zh-CN' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
   const uncOn = () => (!!paidKey() || promoOn()) && localStorage.getItem(UNC_STORE) === '1'
   const listeners = new Set()
@@ -645,6 +651,40 @@
     function render() {
       const key = paidKey()
       const secs = []
+      if (products && products.free) {
+        // 永久免费：不卖周卡，只留开关和 API 用法（普通 key + 去审查模型）
+        const fsw = el('button', { type: 'button', role: 'switch', 'aria-checked': String(uncOn()), class: uncOn() ? 'switch is-on' : 'switch', on: { click: () => setPaid(key, !uncOn()) } }, el('span'))
+        const frow = (label, value) =>
+          el('div', { class: 'fc-row' }, el('span', { class: 'fc-label' }, label), el('code', { class: 'fc-val' }, value), btn(t('copy'), () => copy(value)))
+        secs.push(
+          el(
+            'section',
+            null,
+            el('h3', { class: 'settings-h' }, t('paidTab')),
+            el('p', { class: 'fc-p' }, t('paidFreeIntro', { m: PAID_MODEL })),
+            el(
+              'div',
+              { class: 'settings-row' },
+              el('div', null, el('div', { style: 'font-size:13.5px;color:var(--color-ink)' }, t('chatUnc')), el('div', { class: 'fc-card-n' }, t('chatUncNote'))),
+              fsw,
+            ),
+          ),
+          el(
+            'section',
+            null,
+            el('h3', { class: 'settings-h' }, t('paidUsage')),
+            frow('Base URL', BASE),
+            frow(t('model'), PAID_MODEL),
+            el(
+              'pre',
+              { class: 'fc-pre' },
+              `curl ${BASE}/chat/completions \\\n  -H "Authorization: Bearer fc-…" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${PAID_MODEL}","messages":[{"role":"user","content":"${zh() ? '你好' : 'Hello'}"}]}'`,
+            ),
+          ),
+        )
+        root.replaceChildren(...secs)
+        return
+      }
       const prices = products
         ? el(
             'div',
@@ -934,7 +974,7 @@
         'div',
         { class: 'fc-menu', role: 'listbox' },
         opt(FREE_MODEL, t('modelHintFree'), false),
-        opt(PAID_MODEL, promoOn() ? t('modelHintPromo', { h: hhmm() }) : paid ? t('modelHintPaid') : t('modelHintLocked'), !usable),
+        opt(PAID_MODEL, promoForever ? t('modelHintUncFree') : promoOn() ? t('modelHintPromo', { h: hhmm() }) : paid ? t('modelHintPaid') : t('modelHintLocked'), !usable),
       )
       document.body.append(menu)
       // 有付费 key：菜单里直接显示周卡到期和余额
@@ -1016,11 +1056,18 @@
   const SEEN = 'freechat.notice.uncsr'
   let wantPaidTab = false
   const PROMO_SEEN = 'freechat.notice.promo'
+  const FREE_SEEN = 'freechat.notice.uncsrfree'
   async function notice() {
     let p
     try {
       p = await (await fetch(`${PAY}/products`, { cache: 'no-store' })).json()
     } catch {
+      return
+    }
+    if (p && p.free) {
+      promoForever = true
+      notify()
+      if (!localStorage.getItem(FREE_SEEN)) promoNotice(p, true)
       return
     }
     if (p && p.free_until) {
@@ -1089,10 +1136,11 @@
     document.addEventListener('keydown', esc, true)
   }
 
-  function promoNotice(p) {
+  function promoNotice(p, forever) {
     let layer
     const close = () => {
-      localStorage.setItem(PROMO_SEEN, p.free_until)
+      if (forever) localStorage.setItem(FREE_SEEN, '1')
+      else localStorage.setItem(PROMO_SEEN, p.free_until)
       layer.remove()
       document.removeEventListener('keydown', esc, true)
     }
@@ -1107,17 +1155,17 @@
       { class: 'dialog-layer', on: { mousedown: (e) => e.target === layer && close() } },
       el(
         'div',
-        { class: 'dialog fc-notice', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('promoTitle') },
+        { class: 'dialog fc-notice', role: 'dialog', 'aria-modal': 'true', 'aria-label': t(forever ? 'freeTitle' : 'promoTitle') },
         el(
           'div',
           { class: 'dialog__head' },
-          el('h2', { class: 'font-serif text-[18px] text-ink' }, t('promoTitle')),
+          el('h2', { class: 'font-serif text-[18px] text-ink' }, t(forever ? 'freeTitle' : 'promoTitle')),
           el('button', { type: 'button', class: 'btn btn-ghost btn-icon', 'aria-label': 'close', on: { click: close } }, icon(XMARK, 16)),
         ),
         el(
           'div',
           { class: 'dialog__body fc-notice-body' },
-          el('p', { class: 'fc-p' }, t('promoBody', { h: hhmm(), m: p.model })),
+          el('p', { class: 'fc-p' }, forever ? t('freeBody', { m: p.model }) : t('promoBody', { h: hhmm(), m: p.model })),
           el(
             'div',
             { class: 'fc-notice-btns' },

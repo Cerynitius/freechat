@@ -434,7 +434,7 @@ export async function handleRequest(request, env) {
     if (billing && billing.isPaidKey(request.headers.get('Authorization'))) {
       return handlePaidApi(request, path, url, config, billing, upstream)
     }
-    return handleKeyedApi(request, path, url, config, keyStore, upstream)
+    return handleKeyedApi(request, path, url, config, keyStore, upstream, billing)
   }
 
   // 工具请求有两种走法：
@@ -842,7 +842,21 @@ async function handlePay(request, path, config, billing, cors) {
 const NOTIFY_OK = '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>'
 const NOTIFY_FAIL = '<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[FAIL]]></return_msg></xml>'
 
-async function handleKeyedApi(request, path, url, config, store, upstream) {
+// 去审查版永久免费时，普通 API key 也能把 model 设成去审查模型：并发上限和普通版一样，单独计数（另一张卡上跑）
+let uncsrActive = 0
+function acquireUncsr(max) {
+  if (uncsrActive >= max) return null
+  uncsrActive++
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    uncsrActive = Math.max(0, uncsrActive - 1)
+  }
+}
+
+async function handleKeyedApi(request, path, url, config, store, upstream, billing) {
+  const uncsrModel = billing && billing.freeForever ? billing.model : null
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: API_CORS })
   const fail = (status, type, message, extra) => {
     const r = jsonResponse(status, { error: { type, message, ...(extra || {}) } }, API_CORS)
@@ -881,7 +895,9 @@ async function handleKeyedApi(request, path, url, config, store, upstream) {
   }
   if (path === '/api/v1/models') {
     if (request.method !== 'GET') return fail(405, 'invalid_request', '只接受 GET')
-    return jsonResponse(200, { object: 'list', data: [{ id: policy.model, object: 'model', owned_by: 'freechat' }] }, API_CORS)
+    const data = [{ id: policy.model, object: 'model', owned_by: 'freechat' }]
+    if (uncsrModel) data.push({ id: uncsrModel, object: 'model', owned_by: 'freechat' })
+    return jsonResponse(200, { object: 'list', data }, API_CORS)
   }
   if (path !== '/api/v1/chat/completions') return fail(404, 'not_found', `${url.pathname} 不存在；可用的是 /v1/chat/completions 和 /v1/models`)
   if (request.method !== 'POST') return fail(405, 'invalid_request', '只接受 POST')
@@ -898,11 +914,13 @@ async function handleKeyedApi(request, path, url, config, store, upstream) {
     return fail(400, 'invalid_request', '缺少 messages 数组')
   }
   // 白名单：只把标准参数交给工作站；模型固定，输出上限和 Free Chat 一样
+  const wantUncsr = Boolean(uncsrModel) && body.model === uncsrModel
   const clean = sanitizeApiBody(body)
   if (clean.error) return fail(400, 'invalid_request', clean.error)
   body = clean.body
+  if (wantUncsr) body.model = uncsrModel
 
-  const release = store.acquire(rec.id)
+  const release = wantUncsr ? acquireUncsr(store.maxConcurrent) : store.acquire(rec.id)
   if (release) store.touch(rec)
   if (!release) {
     const r = fail(429, 'rate_limit_error', `API 所有 key 合计同时最多 ${store.maxConcurrent} 个请求，现在满了，稍后再试`, { code: 'concurrency_limit' })
