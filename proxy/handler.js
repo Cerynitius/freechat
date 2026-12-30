@@ -10,7 +10,7 @@
  */
 
 import { TOOL_PATHS, handleToolRequest } from './tools.js'
-import { createGuard, enforceChatPolicy } from './guard.js'
+import { createGuard, enforceChatPolicy, extraModel } from './guard.js'
 import { meterBody } from './meter.js'
 import { qrSvg } from './qr.mjs'
 import policy from './freechat-policy.json' with { type: 'json' }
@@ -499,7 +499,8 @@ export async function handleRequest(request, env) {
     const out = enforceChatPolicy(parsed)
     if (!out.ok) return jsonResponse(400, { error: { type: 'invalid_request', message: out.message } }, cors)
     // 设置里填了付费 key：同样的固定参数，换成去审查模型，按付费 key 计费
-    const paidKey = request.headers.get('X-FC-Paid-Key')
+    // 选了 extraModels 里的模型（如 allam-7b）就走普通免费路径：付费 key / promo 头不起作用
+    const paidKey = extraModel(out.body.model) ? null : request.headers.get('X-FC-Paid-Key')
     // 限时免费期间网页不带 key 选去审查版：头里放 "promo"，按 IP 当一个临时账户（不存盘、不计费），占付费总并发
     if (paidKey === 'promo' && billing) {
       if (!billing.freeActive()) {

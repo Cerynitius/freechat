@@ -171,6 +171,8 @@ export interface Settings {
   paidKey: string
   /** 聊天用去审查版（要有 paidKey） */
   uncensored: boolean
+  /** 聊天用 ALLaM-7B（阿拉伯语/英语模型；不带工具、不带思考） */
+  allam: boolean
 }
 
 export interface Toast {

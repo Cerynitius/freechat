@@ -46,6 +46,10 @@ export const API_KEY = (import.meta.env.VITE_API_KEY ?? '').trim()
 
 export const MODEL = policy.model
 
+/** 可选的 ALLaM-7B（2026-12-30）：窗口 4096，服务端（proxy/guard.js）换成它自己的系统提示词，不带工具和思考 */
+export const ALLAM_MODEL = 'allam-7b'
+export const ALLAM_MAX_TOKENS = policy.extraModels[ALLAM_MODEL].maxTokens
+
 export const DEFAULT_EFFORT: ReasoningEffort = 'low'
 
 export const TEMPERATURE = policy.temperature

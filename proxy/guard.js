@@ -17,6 +17,20 @@ export const SYSTEM_PROMPT = policy.systemPrompt.join('\n')
 /** 旧版页面发的系统提示词：缓存着旧页面的访客还会发来，剥掉，不当自定义指令 */
 const LEGACY_PROMPTS = policy.legacySystemPrompts || []
 
+/** 网页聊天可选的其它模型（policy.extraModels），名字 → {prompt, maxTokens} */
+const EXTRA_MODELS = new Map(
+  Object.entries(policy.extraModels || {}).map(([name, m]) => [
+    name,
+    { prompt: m.systemPrompt.join('\n'), maxTokens: m.maxTokens || policy.maxTokens },
+  ]),
+)
+const EXTRA_PROMPTS = [...EXTRA_MODELS.values()].map((m) => m.prompt)
+
+/** 请求里的 model 是 extraModels 里的一个就返回它的参数，否则 null（照旧用 Free Chat 默认模型） */
+export function extraModel(name) {
+  return (typeof name === 'string' && EXTRA_MODELS.get(name)) || null
+}
+
 const enc = new TextEncoder()
 
 function toHex(buf) {
@@ -181,7 +195,7 @@ export function enforceChatPolicy(input) {
     if (!m || typeof m !== 'object') continue
     if (m.role === 'system' || m.role === 'developer') {
       let text = textOf(m.content)
-      const known = [SYSTEM_PROMPT, ...LEGACY_PROMPTS].find((p) => text.startsWith(p))
+      const known = [SYSTEM_PROMPT, ...EXTRA_PROMPTS, ...LEGACY_PROMPTS].find((p) => text.startsWith(p))
       if (known) text = text.slice(known.length)
       text = text.trim()
       if (text.startsWith(policy.customHeader.trim())) text = text.slice(policy.customHeader.trim().length).trim()
@@ -193,14 +207,19 @@ export function enforceChatPolicy(input) {
   }
   if (messages.length === 0) return { ok: false, message: 'messages 里没有 user / assistant / tool 消息' }
 
+  // 网页聊天可选的其它模型（extraModels）：自己的系统提示词和 max_tokens 上限，不带工具和 reasoning_effort
+  const extra = extraModel(input.model)
+  const basePrompt = extra ? extra.prompt : SYSTEM_PROMPT
+  const cap = extra ? extra.maxTokens : policy.maxTokens
+
   const customText = custom.join('\n\n').slice(0, policy.customMaxChars)
-  const system = customText ? `${SYSTEM_PROMPT}\n\n${policy.customHeader}${customText}` : SYSTEM_PROMPT
+  const system = customText ? `${basePrompt}\n\n${policy.customHeader}${customText}` : basePrompt
 
   const asked = Number(input.max_tokens)
-  const maxTokens = Number.isFinite(asked) && asked >= 1 ? Math.min(Math.floor(asked), policy.maxTokens) : policy.maxTokens
+  const maxTokens = Number.isFinite(asked) && asked >= 1 ? Math.min(Math.floor(asked), cap) : cap
 
   const body = {
-    model: policy.model,
+    model: extra ? input.model : policy.model,
     messages: [{ role: 'system', content: system }, ...messages],
     stream: true,
     // 采样参数只限范围：页面起标题时用的是更低的温度
@@ -208,6 +227,7 @@ export function enforceChatPolicy(input) {
     top_p: clampNumber(input.top_p, 0.01, 1, policy.topP),
     max_tokens: maxTokens,
   }
+  if (extra) return { ok: true, body }
   if (EFFORTS.has(input.reasoning_effort)) body.reasoning_effort = input.reasoning_effort
 
   if (Array.isArray(input.tools)) {

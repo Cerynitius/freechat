@@ -67,7 +67,7 @@ export function PaidPanel(): React.ReactElement {
       saveOrder(null)
       setOrder(null)
       if (s.key) {
-        updateSettings({ paidKey: s.key, uncensored: true })
+        updateSettings({ paidKey: s.key, uncensored: true, allam: false })
         setShown(true)
         pushToast({ text: '付款成功：去审查版 key 已生成，保存在这个浏览器里，聊天已切到去审查版', tone: 'ok' })
       } else {
@@ -169,7 +169,7 @@ export function PaidPanel(): React.ReactElement {
       if (r.key) {
         // 新 key：没付的「新 key」订单作废，不然付了会再发一个 key 把这个顶掉
         if (order && !order.forKey) void dropOrder(order)
-        updateSettings({ paidKey: r.key, uncensored: true })
+        updateSettings({ paidKey: r.key, uncensored: true, allam: false })
         setShown(true)
         pushToast({ text: `已领取 ¥${r.cny} 赠金（${money(r.usd)}）：付费 key 已保存在这个浏览器里，聊天已切到去审查版`, tone: 'ok' })
       } else {
@@ -196,7 +196,7 @@ export function PaidPanel(): React.ReactElement {
     }
     // 粘贴了已有的 key：没付的「新 key」订单作废，免得付了再发一个新 key 把它顶掉
     if (order && !order.forKey) void dropOrder(order)
-    updateSettings({ paidKey: key.toLowerCase(), uncensored: true })
+    updateSettings({ paidKey: key.toLowerCase(), uncensored: true, allam: false })
     setDraft('')
     setPasting(false)
     pushToast({ text: '已保存付费 key，聊天已切到去审查版', tone: 'ok' })
@@ -245,7 +245,7 @@ export function PaidPanel(): React.ReactElement {
               aria-checked={uncensored}
               aria-label="聊天用去审查版"
               className={uncensored ? 'switch is-on' : 'switch'}
-              onClick={() => updateSettings({ uncensored: !uncensored })}
+              onClick={() => updateSettings({ uncensored: !uncensored, allam: false })}
             >
               <span />
             </button>
@@ -323,7 +323,7 @@ export function PaidPanel(): React.ReactElement {
               aria-checked={uncensored}
               aria-label="聊天用去审查版"
               className={uncensored ? 'switch is-on' : 'switch'}
-              onClick={() => updateSettings({ uncensored: !uncensored })}
+              onClick={() => updateSettings({ uncensored: !uncensored, allam: false })}
             >
               <span />
             </button>

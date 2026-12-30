@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS: Settings = {
   exportReasoning: false,
   paidKey: '',
   uncensored: false,
+  allam: false,
 }
 
 export const settingsSlice = (set: AppSet): SettingsSlice => ({

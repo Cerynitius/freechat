@@ -1,5 +1,6 @@
 import type { OutgoingMessage, ReasoningEffort, Truncation, WireToolCall } from '@/state/types'
-import { CUSTOM_HEADER, MAX_TOKENS, MODEL, SYSTEM_PROMPT, TEMPERATURE, TOP_P } from '@/config'
+import { ALLAM_MAX_TOKENS, ALLAM_MODEL, CUSTOM_HEADER, MAX_TOKENS, MODEL, SYSTEM_PROMPT, TEMPERATURE, TOP_P } from '@/config'
+import { useApp } from '@/state/store'
 import {
   ApiError,
   postChat,
@@ -73,19 +74,21 @@ export async function runChat(p: ChatParams): Promise<ChatOutcome> {
   ]
     .filter(Boolean)
     .join('\n\n')
+  // ALLaM-7B：不会调工具、没有思考，max_tokens 按它自己的上限（窗口只有 4096，旧消息由服务端截掉）
+  const allam = useApp.getState().settings.allam
   const body = {
-    model: MODEL,
+    model: allam ? ALLAM_MODEL : MODEL,
     messages: system
       ? ([{ role: 'system' as const, content: system }, ...p.messages] as OutgoingMessage[])
       : p.messages,
     // ★ 这个后端强制要求 stream:true，stream:false 直接 400
     stream: true,
-    reasoning_effort: p.effort,
+    ...(allam ? {} : { reasoning_effort: p.effort }),
     temperature: TEMPERATURE,
     top_p: TOP_P,
-    max_tokens: MAX_TOKENS,
+    max_tokens: allam ? ALLAM_MAX_TOKENS : MAX_TOKENS,
     // 带了工具，上游才会调工具 —— 不带的话它只会聊天
-    ...(p.tools && p.tools.length ? { tools: p.tools } : {}),
+    ...(!allam && p.tools && p.tools.length ? { tools: p.tools } : {}),
   }
 
   let res: Response

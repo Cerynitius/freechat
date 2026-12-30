@@ -97,7 +97,7 @@ export function Announce(): React.ReactElement | null {
                   className="btn btn-primary settings-btn"
                   onClick={() => {
                     close()
-                    updateSettings({ uncensored: true })
+                    updateSettings({ uncensored: true, allam: false })
                   }}
                 >
                   现在就用
@@ -140,7 +140,7 @@ export function Announce(): React.ReactElement | null {
                   className="btn btn-primary settings-btn"
                   onClick={() => {
                     close()
-                    updateSettings({ uncensored: true })
+                    updateSettings({ uncensored: true, allam: false })
                   }}
                 >
                   现在就用

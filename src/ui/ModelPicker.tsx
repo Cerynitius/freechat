@@ -4,9 +4,11 @@ import { useMenuPosition } from './popover'
 import { useApp } from '@/state/store'
 import { day, getAccount, getProducts, money, type Account } from '@/lib/paid'
 import { promoActive, promoForever, promoUntil } from '@/lib/promo'
+import { ALLAM_MODEL } from '@/config'
 
 const FREE_MODEL = 'qwen4-35b'
 const PAID_MODEL = 'qwen4-35b-uncsr'
+const ALLAM = ALLAM_MODEL
 
 /**
  * 输入框下面的模型选择。去审查版一直列出来：有付费 key 才能选，没有就是灰的。
@@ -19,6 +21,7 @@ export function ModelPicker(): React.ReactElement {
   const menuStyle = useMenuPosition(open, btnRef, 256)
   const paidKey = useApp((s) => s.settings.paidKey)
   const uncensored = useApp((s) => s.settings.uncensored)
+  const allam = useApp((s) => s.settings.allam)
   const updateSettings = useApp((s) => s.updateSettings)
   const paid = Boolean(paidKey)
   // 限时免费：页面打开时拿一次价目（带截止时间），到点重新渲染一次把去审查版收回去
@@ -41,7 +44,7 @@ export function ModelPicker(): React.ReactElement {
     }
   }, [])
   const usable = paid || promo
-  const current = usable && uncensored ? PAID_MODEL : FREE_MODEL
+  const current = allam ? ALLAM : usable && uncensored ? PAID_MODEL : FREE_MODEL
   // 有付费 key：打开菜单时查一次周卡和余额，显示在去审查版那一项下面
   const [acc, setAcc] = useState<Account | null>(null)
   useEffect(() => {
@@ -90,6 +93,7 @@ export function ModelPicker(): React.ReactElement {
           : '去审查版，付费或领取赠金后可选（设置 → 去审查版）',
       disabled: !usable,
     },
+    { value: ALLAM, hint: '阿拉伯语 / 英语模型，免费；人设是虔诚的穆斯林传教者；不能联网、读文件、看图，中文很弱', disabled: false },
   ]
 
   return (
@@ -123,7 +127,7 @@ export function ModelPicker(): React.ReactElement {
               disabled={o.disabled}
               onClick={() => {
                 if (o.disabled) return
-                updateSettings({ uncensored: o.value === PAID_MODEL })
+                updateSettings({ uncensored: o.value === PAID_MODEL, allam: o.value === ALLAM })
                 setOpen(false)
               }}
               className={`flex w-full items-start gap-2 rounded-xs px-2 py-1.5 text-left transition-colors ${
