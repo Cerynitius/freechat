@@ -1,5 +1,5 @@
 import type { OutgoingMessage, ReasoningEffort, Truncation, WireToolCall } from '@/state/types'
-import { ALLAM_MAX_TOKENS, ALLAM_MODEL, CUSTOM_HEADER, MAX_TOKENS, MODEL, SYSTEM_PROMPT, TEMPERATURE, TOP_P } from '@/config'
+import { ALLAM_ENABLED, ALLAM_MAX_TOKENS, ALLAM_MODEL, CUSTOM_HEADER, MAX_TOKENS, MODEL, SYSTEM_PROMPT, TEMPERATURE, TOP_P } from '@/config'
 import { useApp } from '@/state/store'
 import {
   ApiError,
@@ -75,7 +75,7 @@ export async function runChat(p: ChatParams): Promise<ChatOutcome> {
     .filter(Boolean)
     .join('\n\n')
   // ALLaM-7B：不会调工具、没有思考，max_tokens 按它自己的上限（窗口只有 4096，旧消息由服务端截掉）
-  const allam = useApp.getState().settings.allam
+  const allam = useApp.getState().settings.allam && ALLAM_ENABLED
   const body = {
     model: allam ? ALLAM_MODEL : MODEL,
     messages: system

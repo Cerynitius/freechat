@@ -4,7 +4,7 @@ import { useMenuPosition } from './popover'
 import { useApp } from '@/state/store'
 import { day, getAccount, getProducts, money, type Account } from '@/lib/paid'
 import { promoActive, promoForever, promoUntil } from '@/lib/promo'
-import { ALLAM_MODEL } from '@/config'
+import { ALLAM_ENABLED, ALLAM_MODEL } from '@/config'
 
 const FREE_MODEL = 'qwen4-35b'
 const PAID_MODEL = 'qwen4-35b-uncsr'
@@ -20,7 +20,7 @@ export function ModelPicker(): React.ReactElement {
   const btnRef = useRef<HTMLButtonElement | null>(null)
   const menuStyle = useMenuPosition(open, btnRef, 256)
   const paidKey = useApp((s) => s.settings.paidKey)
-  const allam = useApp((s) => s.settings.allam)
+  const allam = useApp((s) => s.settings.allam) && ALLAM_ENABLED
   const updateSettings = useApp((s) => s.updateSettings)
   const paid = Boolean(paidKey)
   // 限时免费：页面打开时拿一次价目（带截止时间），到点重新渲染一次把去审查版收回去
@@ -93,7 +93,7 @@ export function ModelPicker(): React.ReactElement {
           : '去审查版，付费或领取赠金后可选（设置 → 去审查版）',
       disabled: !usable,
     },
-    { value: ALLAM, hint: '阿拉伯语 / 英语', disabled: false },
+    ...(ALLAM_ENABLED ? [{ value: ALLAM, hint: '阿拉伯语 / 英语', disabled: false }] : []),
   ]
 
   return (

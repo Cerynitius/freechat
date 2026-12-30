@@ -48,6 +48,8 @@ export const MODEL = policy.model
 
 /** 可选的 ALLaM-7B（2026-12-30）：窗口 4096，服务端（proxy/guard.js）换成它自己的系统提示词，不带工具和思考 */
 export const ALLAM_MODEL = 'allam-7b'
+/** 2026-12-30 23:xx 下线（PRO 4000 停了）：选项不显示，已选的人退回默认模型；重新上线改成 true */
+export const ALLAM_ENABLED = false
 export const ALLAM_MAX_TOKENS = policy.extraModels[ALLAM_MODEL].maxTokens
 
 export const DEFAULT_EFFORT: ReasoningEffort = 'low'

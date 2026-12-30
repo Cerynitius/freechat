@@ -1,4 +1,4 @@
-import { API_KEY, BASE_URL, FALLBACK_PROXY_URL, PROXY_URL } from '@/config'
+import { ALLAM_ENABLED, API_KEY, BASE_URL, FALLBACK_PROXY_URL, PROXY_URL } from '@/config'
 import { currentToken, refreshToken } from './guard'
 import { promoActive } from './promo'
 import { useApp } from '@/state/store'
@@ -94,7 +94,7 @@ export function buildHeaders(): Record<string, string> {
   // 去审查付费版：服务端按这个 key 换模型、计费
   // 2026-12-30：普通权重的选项删了，没选 ALLaM 就一律走去审查版
   const { paidKey, allam } = useApp.getState().settings
-  if (allam) return h
+  if (allam && ALLAM_ENABLED) return h
   if (paidKey) h['X-FC-Paid-Key'] = paidKey
   else if (promoActive()) h['X-FC-Paid-Key'] = 'promo'
   return h
