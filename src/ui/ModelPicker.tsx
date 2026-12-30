@@ -85,7 +85,7 @@ export function ModelPicker(): React.ReactElement {
     {
       value: PAID_MODEL,
       hint: promo && promoForever()
-        ? '去审查版，免费'
+        ? '免费'
         : promo
         ? `去审查版，限时免费到 ${new Date(promoUntil()).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}`
         : paid
@@ -93,7 +93,7 @@ export function ModelPicker(): React.ReactElement {
           : '去审查版，付费或领取赠金后可选（设置 → 去审查版）',
       disabled: !usable,
     },
-    { value: ALLAM, hint: '阿拉伯语 / 英语模型，免费；人设是虔诚的穆斯林传教者；不能联网、读文件、看图，中文很弱', disabled: false },
+    { value: ALLAM, hint: '阿拉伯语 / 英语', disabled: false },
   ]
 
   return (
