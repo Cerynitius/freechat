@@ -92,10 +92,11 @@ export function buildHeaders(): Record<string, string> {
   const token = currentToken()
   if (token) h['X-FC-Token'] = token
   // 去审查付费版：服务端按这个 key 换模型、计费
-  const { paidKey, uncensored, allam } = useApp.getState().settings
+  // 2026-12-30：普通权重的选项删了，没选 ALLaM 就一律走去审查版
+  const { paidKey, allam } = useApp.getState().settings
   if (allam) return h
-  if (uncensored && paidKey) h['X-FC-Paid-Key'] = paidKey
-  else if (uncensored && promoActive()) h['X-FC-Paid-Key'] = 'promo'
+  if (paidKey) h['X-FC-Paid-Key'] = paidKey
+  else if (promoActive()) h['X-FC-Paid-Key'] = 'promo'
   return h
 }
 

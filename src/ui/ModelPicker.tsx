@@ -20,7 +20,6 @@ export function ModelPicker(): React.ReactElement {
   const btnRef = useRef<HTMLButtonElement | null>(null)
   const menuStyle = useMenuPosition(open, btnRef, 256)
   const paidKey = useApp((s) => s.settings.paidKey)
-  const uncensored = useApp((s) => s.settings.uncensored)
   const allam = useApp((s) => s.settings.allam)
   const updateSettings = useApp((s) => s.updateSettings)
   const paid = Boolean(paidKey)
@@ -44,7 +43,8 @@ export function ModelPicker(): React.ReactElement {
     }
   }, [])
   const usable = paid || promo
-  const current = allam ? ALLAM : usable && uncensored ? PAID_MODEL : FREE_MODEL
+  // 2026-12-30 站长：普通权重（qwen4-35b）不再列出；去审查版用不了（没有 key、也不免费）时才退回它
+  const current = allam ? ALLAM : usable ? PAID_MODEL : FREE_MODEL
   // 有付费 key：打开菜单时查一次周卡和余额，显示在去审查版那一项下面
   const [acc, setAcc] = useState<Account | null>(null)
   useEffect(() => {
@@ -81,7 +81,7 @@ export function ModelPicker(): React.ReactElement {
   }, [open])
 
   const options = [
-    { value: FREE_MODEL, hint: '免费', disabled: false },
+    ...(usable ? [] : [{ value: FREE_MODEL, hint: '免费', disabled: false }]),
     {
       value: PAID_MODEL,
       hint: promo && promoForever()

@@ -33,7 +33,6 @@ const tokens = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n
 export function PaidPanel(): React.ReactElement {
   const pushToast = useApp((s) => s.pushToast)
   const paidKey = useApp((s) => s.settings.paidKey)
-  const uncensored = useApp((s) => s.settings.uncensored)
   const updateSettings = useApp((s) => s.updateSettings)
   const [products, setProducts] = useState<Products | null>(null)
   const [account, setAccount] = useState<Account | 'invalid' | null>(null)
@@ -234,22 +233,6 @@ export function PaidPanel(): React.ReactElement {
           <p className="mb-3 text-[12px] leading-[1.6] text-muted">
             {`去审查版是同一个 Qwen4-35B 去掉拒答后的版本（${PAID_MODEL}），现在免费：不用付费 key，限流和免费版一样。`}
           </p>
-          <div className="settings-row">
-            <div className="min-w-0">
-              <div className="text-[13.5px] text-ink">聊天用去审查版</div>
-              <div className="mt-0.5 text-[12px] leading-[1.55] text-muted">关掉就回到有审查的版本；输入框下面也能切换</div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={uncensored}
-              aria-label="聊天用去审查版"
-              className={uncensored ? 'switch is-on' : 'switch'}
-              onClick={() => updateSettings({ uncensored: !uncensored, allam: false })}
-            >
-              <span />
-            </button>
-          </div>
         </section>
         <section>
           <h3 className="settings-h">API 调用</h3>
@@ -311,22 +294,6 @@ export function PaidPanel(): React.ReactElement {
                 </span>
               </>
             ) : null}
-          </div>
-          <div className="settings-row mt-2">
-            <div className="min-w-0">
-              <div className="text-[13.5px] text-ink">聊天用去审查版</div>
-              <div className="mt-0.5 text-[12px] leading-[1.55] text-muted">关掉就回到免费的有审查版本；输入框下面也能切换</div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={uncensored}
-              aria-label="聊天用去审查版"
-              className={uncensored ? 'switch is-on' : 'switch'}
-              onClick={() => updateSettings({ uncensored: !uncensored, allam: false })}
-            >
-              <span />
-            </button>
           </div>
           <button
             type="button"
