@@ -11,7 +11,7 @@
     "deploy:dry": "wrangler deploy --dry-run"
   },
   "devDependencies": {
-    "vercel": "^66.5.0",
+    "vercel": "^69.11.1",
     "wrangler": "^4"
   }
 }
